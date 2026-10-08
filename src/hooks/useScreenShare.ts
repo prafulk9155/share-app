@@ -15,7 +15,9 @@ const RTC_CONFIG: RTCConfiguration = {
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
     { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:global.stun.twilio.com:3478" },
   ],
+  iceCandidatePoolSize: 10,
 };
 
 export type ScreenShareRole = "idle" | "sharer" | "viewer";
@@ -70,6 +72,7 @@ export function useScreenShare(conversationId: string, peerName: string) {
     setIsAudioMuted(!nextState);
   }, []);
 
+  // Sets up RTCPeerConnection with all event handlers (including ontrack)
   const createPeerConnection = useCallback(() => {
     if (pcRef.current) {
       pcRef.current.close();
@@ -79,14 +82,46 @@ export function useScreenShare(conversationId: string, peerName: string) {
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
+        const candidatePayload = event.candidate.toJSON
+          ? event.candidate.toJSON()
+          : {
+              candidate: event.candidate.candidate,
+              sdpMid: event.candidate.sdpMid,
+              sdpMLineIndex: event.candidate.sdpMLineIndex,
+            };
+
         socket.emit("screenshare:signal", {
           conversationId,
           signal: {
             type: "candidate",
-            candidate: event.candidate.toJSON(),
+            candidate: candidatePayload,
           },
         });
       }
+    };
+
+    // Receiver handles incoming tracks reliably
+    pc.ontrack = (event) => {
+      let targetStream = streamRef.current;
+      if (event.streams && event.streams[0]) {
+        targetStream = event.streams[0];
+      } else {
+        if (!targetStream) {
+          targetStream = new MediaStream();
+        }
+        targetStream.addTrack(event.track);
+      }
+
+      event.track.onunmute = () => {
+        if (targetStream) {
+          setStream(new MediaStream(targetStream.getTracks()));
+        }
+      };
+
+      streamRef.current = targetStream;
+      // Always pass a new MediaStream instance so React state change is detected
+      setStream(new MediaStream(targetStream.getTracks()));
+      setStatus("connected");
     };
 
     pc.onconnectionstatechange = () => {
@@ -106,7 +141,7 @@ export function useScreenShare(conversationId: string, peerName: string) {
       const candidate = iceCandidatesQueue.current.shift();
       if (candidate) {
         try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          await pc.addIceCandidate(candidate);
         } catch {
           // ignore stale candidate error
         }
@@ -122,7 +157,10 @@ export function useScreenShare(conversationId: string, peerName: string) {
 
     try {
       const mediaStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: "monitor" } as MediaTrackConstraints,
+        video: {
+          displaySurface: "monitor",
+          frameRate: { max: 30 },
+        } as MediaTrackConstraints,
         audio: true,
       });
 
@@ -131,7 +169,7 @@ export function useScreenShare(conversationId: string, peerName: string) {
       setRole("sharer");
       setStatus("requesting");
 
-      // When the user stops sharing via the native browser UI:
+      // Auto-stop when browser's native "Stop sharing" button is clicked
       const videoTrack = mediaStream.getVideoTracks()[0];
       if (videoTrack) {
         videoTrack.onended = () => {
@@ -158,14 +196,8 @@ export function useScreenShare(conversationId: string, peerName: string) {
     setStatus("connecting");
     setIncomingFrom(null);
 
-    const pc = createPeerConnection();
-    pc.ontrack = (event) => {
-      if (event.streams && event.streams[0]) {
-        streamRef.current = event.streams[0];
-        setStream(event.streams[0]);
-        setStatus("connected");
-      }
-    };
+    // Initialize peer connection with ontrack handler before signaling accept
+    createPeerConnection();
 
     socket.emit("screenshare:accept", { conversationId });
   }, [conversationId, createPeerConnection, socket]);
@@ -207,9 +239,12 @@ export function useScreenShare(conversationId: string, peerName: string) {
         await pc.setLocalDescription(offer);
         socket.emit("screenshare:signal", {
           conversationId,
-          signal: { type: "offer", sdp: offer },
+          signal: {
+            type: "offer",
+            sdp: { type: offer.type, sdp: offer.sdp },
+          },
         });
-      } catch (err) {
+      } catch {
         toast.error("Failed to establish screen share connection");
         cleanup();
       }
@@ -223,13 +258,21 @@ export function useScreenShare(conversationId: string, peerName: string) {
       if (signal.type === "offer") {
         if (!pc) pc = createPeerConnection();
         try {
-          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp as RTCSessionDescriptionInit));
+          const sdpInit: RTCSessionDescriptionInit =
+            typeof signal.sdp === "string"
+              ? { type: "offer", sdp: signal.sdp }
+              : (signal.sdp as RTCSessionDescriptionInit);
+
+          await pc.setRemoteDescription(sdpInit);
           await drainCandidateQueue(pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           socket.emit("screenshare:signal", {
             conversationId,
-            signal: { type: "answer", sdp: answer },
+            signal: {
+              type: "answer",
+              sdp: { type: answer.type, sdp: answer.sdp },
+            },
           });
         } catch {
           cleanup();
@@ -237,7 +280,12 @@ export function useScreenShare(conversationId: string, peerName: string) {
       } else if (signal.type === "answer") {
         if (!pc) return;
         try {
-          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp as RTCSessionDescriptionInit));
+          const sdpInit: RTCSessionDescriptionInit =
+            typeof signal.sdp === "string"
+              ? { type: "answer", sdp: signal.sdp }
+              : (signal.sdp as RTCSessionDescriptionInit);
+
+          await pc.setRemoteDescription(sdpInit);
           await drainCandidateQueue(pc);
           setStatus("connected");
         } catch {
@@ -245,14 +293,15 @@ export function useScreenShare(conversationId: string, peerName: string) {
         }
       } else if (signal.type === "candidate") {
         if (signal.candidate) {
+          const candidateInit = signal.candidate as RTCIceCandidateInit;
           if (pc && pc.remoteDescription) {
             try {
-              await pc.addIceCandidate(new RTCIceCandidate(signal.candidate as RTCIceCandidateInit));
+              await pc.addIceCandidate(candidateInit);
             } catch {
               // ignore duplicate candidate
             }
           } else {
-            iceCandidatesQueue.current.push(signal.candidate as RTCIceCandidateInit);
+            iceCandidatesQueue.current.push(candidateInit);
           }
         }
       }

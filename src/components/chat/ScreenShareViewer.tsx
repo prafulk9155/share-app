@@ -43,19 +43,31 @@ export function ScreenShareViewer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [pipSupported, setPipSupported] = useState(false);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+  const [autoMutedByBrowser, setAutoMutedByBrowser] = useState(false);
 
-  useEffect(() => {
-    if (typeof document !== "undefined") {
-      setPipSupported(Boolean(document.pictureInPictureEnabled));
-    }
-  }, []);
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
+  const isSharer = role === "sharer";
+  const isConnecting = status === "requesting" || status === "connecting";
 
+  // Attach stream and attempt playback safely handling browser autoplay policies
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+    const video = videoRef.current;
+    if (!video || !stream) return;
+
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
     }
-  }, [stream]);
+
+    video.play().catch(() => {
+      // Browser autoplay policy blocked unmuted audio: fallback to muted playback
+      if (!isSharer && video) {
+        video.muted = true;
+        setAutoMutedByBrowser(true);
+        video.play().catch(() => {});
+      }
+    });
+  }, [stream, isSharer]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -91,8 +103,13 @@ export function ScreenShareViewer({
     }
   };
 
-  const isSharer = role === "sharer";
-  const isConnecting = status === "requesting" || status === "connecting";
+  const handleUnmute = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = false;
+    setAutoMutedByBrowser(false);
+    void video.play().catch(() => {});
+  };
 
   if (status === "idle") return null;
 
@@ -106,7 +123,7 @@ export function ScreenShareViewer({
         transition={{ duration: 0.2 }}
         className={
           isMinimized
-            ? "fixed bottom-5 right-5 z-40 flex w-80 flex-col overflow-hidden rounded-2xl border border-border/80 bg-background/95 shadow-2xl backdrop-blur-lg sm:w-96"
+            ? "fixed bottom-5 right-5 z-40 flex w-80 sm:w-96 flex-col overflow-hidden rounded-2xl border border-border/80 bg-background/95 shadow-2xl backdrop-blur-lg"
             : "fixed inset-3 sm:inset-6 z-40 flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background/95 shadow-2xl backdrop-blur-xl"
         }
       >
@@ -167,14 +184,20 @@ export function ScreenShareViewer({
         </div>
 
         {/* Video Canvas Container */}
-        <div className="relative flex flex-1 items-center justify-center bg-black/90 p-2 overflow-hidden">
-          {isConnecting && !stream && (
-            <div className="flex flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
+        <div
+          className={`relative flex items-center justify-center bg-black/95 overflow-hidden ${
+            isMinimized ? "h-52 w-full" : "flex-1 w-full"
+          }`}
+        >
+          {(!stream || !isVideoPlaying) && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground z-10 bg-black/90">
               <Loader2 className="size-8 animate-spin text-primary" />
               <p className="text-sm font-medium">
                 {status === "requesting"
                   ? `Asking ${peerName} to view your screen…`
-                  : "Establishing secure peer-to-peer connection…"}
+                  : isSharer
+                  ? "Loading screen capture…"
+                  : "Receiving screen stream from " + peerName + "…"}
               </p>
             </div>
           )}
@@ -183,15 +206,30 @@ export function ScreenShareViewer({
             ref={videoRef}
             autoPlay
             playsInline
-            muted={isSharer} // Sharer is muted to avoid loopback audio
-            className={`h-full w-full object-contain rounded-lg transition-opacity ${
-              stream ? "opacity-100" : "opacity-0"
-            }`}
+            muted={isSharer || autoMutedByBrowser}
+            onLoadedMetadata={(e) => {
+              void (e.target as HTMLVideoElement).play().catch(() => {});
+            }}
+            onCanPlay={(e) => {
+              void (e.target as HTMLVideoElement).play().catch(() => {});
+            }}
+            onPlaying={() => setIsVideoPlaying(true)}
+            className="h-full w-full object-contain rounded-lg"
           />
+
+          {/* Autoplay muted banner (if browser muted audio on start) */}
+          {autoMutedByBrowser && !isSharer && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border border-amber-500/20 bg-background/90 px-3 py-1 shadow-lg backdrop-blur-md">
+              <span className="text-xs text-muted-foreground">Audio muted by browser</span>
+              <Button size="sm" variant="outline" onClick={handleUnmute} className="h-6 px-2 text-xs font-semibold">
+                <Volume2 className="size-3 mr-1" /> Unmute
+              </Button>
+            </div>
+          )}
 
           {/* Floating overlay bottom controls (when expanded) */}
           {!isMinimized && (
-            <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/70 px-4 py-1.5 shadow-xl backdrop-blur-md">
+            <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/75 px-4 py-1.5 shadow-xl backdrop-blur-md z-20">
               <Hint label={isAudioMuted ? "Unmute audio" : "Mute audio"}>
                 <Button
                   variant="ghost"

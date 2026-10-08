@@ -14,8 +14,8 @@ export const screenshareSignalSchema = z.object({
   conversationId: objectIdSchema,
   signal: z.object({
     type: z.enum(["offer", "answer", "candidate"]),
-    sdp: z.record(z.string(), z.unknown()).optional(),
-    candidate: z.record(z.string(), z.unknown()).optional(),
+    sdp: z.unknown().optional(),
+    candidate: z.unknown().optional(),
   }),
 });
 
