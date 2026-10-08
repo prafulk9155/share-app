@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Ban, EllipsisVertical, Flag, PanelRightClose, PanelRightOpen, UserRound } from "lucide-react";
+import { ArrowLeft, Ban, EllipsisVertical, Flag, PanelRightClose, PanelRightOpen, ScreenShare, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/ui/tooltip";
@@ -18,12 +18,16 @@ export function ChatHeader({
   onTogglePanel,
   onToggleBlock,
   onReport,
+  onStartScreenShare,
+  isScreenSharing,
 }: {
   conversation: ConversationDTO;
   panelOpen: boolean;
   onTogglePanel: () => void;
   onToggleBlock: () => void;
   onReport: () => void;
+  onStartScreenShare?: () => void;
+  isScreenSharing?: boolean;
 }) {
   const { participant } = conversation;
   const hidden = participant.restricted || conversation.isBlockedByMe;
@@ -57,6 +61,21 @@ export function ChatHeader({
           </span>
         </span>
       </button>
+
+      {onStartScreenShare && (
+        <Hint label={isScreenSharing ? "Screen share active" : "Share screen"}>
+          <Button
+            variant={isScreenSharing ? "default" : "ghost"}
+            size="icon"
+            onClick={onStartScreenShare}
+            disabled={Boolean(hidden || !conversation.canMessage)}
+            aria-label={isScreenSharing ? "Screen share active" : "Share screen"}
+            className={isScreenSharing ? "bg-primary text-primary-foreground shadow-sm animate-pulse" : ""}
+          >
+            <ScreenShare className="size-5" />
+          </Button>
+        </Hint>
+      )}
 
       <Hint label={panelOpen ? "Hide details" : "Show details"}>
         <Button variant="ghost" size="icon" onClick={onTogglePanel} aria-label={panelOpen ? "Hide details" : "Show details"} aria-pressed={panelOpen}>

@@ -13,6 +13,7 @@ import { GridPattern } from "@/components/ui/file-upload";
 import { useChat } from "@/hooks/useChat";
 import { useConversation } from "@/hooks/useConversations";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useScreenShare } from "@/hooks/useScreenShare";
 import { useIsTyping } from "@/hooks/useTyping";
 import { api, ApiError, errorMessage } from "@/lib/client/api";
 import { markConversationRead, setActiveConversation } from "@/lib/client/active-conversation";
@@ -27,8 +28,10 @@ import { ChatRequestPanel, REQUEST_RESTRICTIONS } from "./ChatRequestPanel";
 import { ConfirmDialog, ReportDialog } from "./Dialogs";
 import { SayHello } from "./EmptyStates";
 import { ImageViewer } from "./ImageViewer";
+import { IncomingScreenShareDialog } from "./IncomingScreenShareDialog";
 import { MessageComposer, RestrictedComposer, type ComposerHandle } from "./MessageComposer";
 import { MessageList, MessageListSkeleton } from "./MessageList";
+import { ScreenShareViewer } from "./ScreenShareViewer";
 import { TypingIndicator } from "./TypingIndicator";
 import { UserProfilePanel } from "./UserProfilePanel";
 
@@ -90,6 +93,7 @@ export function ConversationView({ conversationId }: { conversationId: string })
   const { data: conversation, isPending, error } = useConversation(conversationId);
   const chat = useChat(conversationId);
   const isWide = useMediaQuery("(min-width: 1280px)", true);
+  const screenShare = useScreenShare(conversationId, conversation?.participant.name ?? "User");
 
   const [replyTo, setReplyTo] = useState<MessageDTO | null>(null);
   const [editing, setEditing] = useState<MessageDTO | null>(null);
@@ -245,6 +249,12 @@ export function ConversationView({ conversationId }: { conversationId: string })
           onTogglePanel={togglePanel}
           onToggleBlock={() => (conversation.isBlockedByMe ? blockMutation.mutate(false) : setConfirmBlock(true))}
           onReport={() => setReportOpen(true)}
+          onStartScreenShare={
+            conversation.canMessage && !conversation.isBlockedByMe && screenShare.status === "idle"
+              ? screenShare.startSharing
+              : undefined
+          }
+          isScreenSharing={screenShare.status !== "idle"}
         />
 
         {chat.isPending ? (
@@ -379,6 +389,27 @@ export function ConversationView({ conversationId }: { conversationId: string })
         open={reportOpen}
         onOpenChange={setReportOpen}
         onReported={(alsoBlock) => alsoBlock && !conversation.isBlockedByMe && blockMutation.mutate(true)}
+      />
+
+      {screenShare.status !== "idle" && (
+        <ScreenShareViewer
+          role={screenShare.role}
+          status={screenShare.status}
+          stream={screenShare.stream}
+          peerName={conversation.participant.name}
+          isAudioMuted={screenShare.isAudioMuted}
+          isMinimized={screenShare.isMinimized}
+          onToggleMinimize={() => screenShare.setIsMinimized(!screenShare.isMinimized)}
+          onToggleAudio={screenShare.toggleAudio}
+          onStop={screenShare.stopSharing}
+        />
+      )}
+
+      <IncomingScreenShareDialog
+        open={screenShare.status === "incoming"}
+        callerName={screenShare.incomingFrom?.name ?? conversation.participant.name}
+        onAccept={screenShare.acceptShare}
+        onDecline={screenShare.rejectShare}
       />
     </div>
   );

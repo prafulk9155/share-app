@@ -11,6 +11,11 @@ import {
   sendMessageSchema,
   typingSchema,
 } from "@/lib/validation/message";
+import {
+  screenshareRequestSchema,
+  screenshareSignalSchema,
+  screenshareStopSchema,
+} from "@/lib/validation/screenshare";
 import { blockRepository } from "@/repositories/block.repository";
 import { conversationRepository } from "@/repositories/conversation.repository";
 import { userRepository } from "@/repositories/user.repository";
@@ -168,5 +173,67 @@ export function registerHandlers(_io: IOServer, socket: AppSocket): void {
     await presenceService
       .setAway(userId, socket.id, away)
       .catch((err) => logger.error({ err, event: "socket.presence_set", userId }, "presence update failed"));
+  });
+
+  // WebRTC Screen sharing signaling relay
+  socket.on(
+    "screenshare:request",
+    withAck(socket, "screenshare_request", async (payload) => {
+      const { conversationId } = parse(screenshareRequestSchema, payload);
+      const peer = await peerOf(socket, conversationId);
+      const relation = await blockRepository.relation(userId, peer);
+      if (relation.blockedByMe || relation.blockedMe) {
+        throw new ForbiddenError("Cannot share screen with this user");
+      }
+      const user = await userRepository.findById(userId);
+      socket.to(rooms.user(peer)).emit("screenshare:incoming", {
+        conversationId,
+        fromUserId: userId,
+        fromName: user?.name,
+      });
+      return { status: "sent" as const };
+    }),
+  );
+
+  socket.on("screenshare:accept", async (payload) => {
+    try {
+      const { conversationId } = parse(screenshareRequestSchema, payload);
+      const peer = await peerOf(socket, conversationId);
+      socket.to(rooms.user(peer)).emit("screenshare:response", { conversationId, accepted: true });
+    } catch (err) {
+      if (!(err instanceof AppError)) logger.error({ err, event: "socket.screenshare_accept", userId }, "screenshare accept relay failed");
+    }
+  });
+
+  socket.on("screenshare:reject", async (payload) => {
+    try {
+      const { conversationId } = parse(screenshareRequestSchema, payload);
+      const peer = await peerOf(socket, conversationId);
+      socket.to(rooms.user(peer)).emit("screenshare:response", { conversationId, accepted: false });
+    } catch (err) {
+      if (!(err instanceof AppError)) logger.error({ err, event: "socket.screenshare_reject", userId }, "screenshare reject relay failed");
+    }
+  });
+
+  socket.on("screenshare:signal", async (payload) => {
+    try {
+      const { conversationId, signal } = parse(screenshareSignalSchema, payload);
+      const peer = await peerOf(socket, conversationId);
+      const relation = await blockRepository.relation(userId, peer);
+      if (relation.blockedByMe || relation.blockedMe) return;
+      socket.to(rooms.user(peer)).emit("screenshare:signal", { conversationId, signal });
+    } catch (err) {
+      if (!(err instanceof AppError)) logger.error({ err, event: "socket.screenshare_signal", userId }, "screenshare signal relay failed");
+    }
+  });
+
+  socket.on("screenshare:stop", async (payload) => {
+    try {
+      const { conversationId } = parse(screenshareStopSchema, payload);
+      const peer = await peerOf(socket, conversationId);
+      socket.to(rooms.user(peer)).emit("screenshare:stop", { conversationId });
+    } catch (err) {
+      if (!(err instanceof AppError)) logger.error({ err, event: "socket.screenshare_stop", userId }, "screenshare stop relay failed");
+    }
   });
 }

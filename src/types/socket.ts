@@ -35,6 +35,15 @@ export const SocketEvents = {
   PRESENCE_SET: "presence:set",
   FEED_SUBSCRIBE: "feed:subscribe",
   FEED_UNSUBSCRIBE: "feed:unsubscribe",
+
+  // Screen share (WebRTC signaling)
+  SCREENSHARE_REQUEST: "screenshare:request",
+  SCREENSHARE_INCOMING: "screenshare:incoming",
+  SCREENSHARE_ACCEPT: "screenshare:accept",
+  SCREENSHARE_REJECT: "screenshare:reject",
+  SCREENSHARE_RESPONSE: "screenshare:response",
+  SCREENSHARE_SIGNAL: "screenshare:signal",
+  SCREENSHARE_STOP: "screenshare:stop",
 } as const;
 
 export type AckError = { code: string; message: string };
@@ -80,6 +89,34 @@ export interface SendMessagePayload {
   replyToId?: string;
 }
 
+export interface ScreenShareRequestPayload {
+  conversationId: string;
+}
+
+export interface ScreenShareIncomingPayload {
+  conversationId: string;
+  fromUserId: string;
+  fromName?: string;
+}
+
+export interface ScreenShareResponsePayload {
+  conversationId: string;
+  accepted: boolean;
+}
+
+export interface ScreenShareSignalPayload {
+  conversationId: string;
+  signal: {
+    type: "offer" | "answer" | "candidate";
+    sdp?: unknown;
+    candidate?: unknown;
+  };
+}
+
+export interface ScreenShareStopPayload {
+  conversationId: string;
+}
+
 export interface ServerToClientEvents {
   "message:new": (payload: { message: MessageDTO }) => void;
   "message:updated": (payload: { message: MessageDTO }) => void;
@@ -99,6 +136,10 @@ export interface ServerToClientEvents {
   /** A post was published — clients fetch it so per-viewer rules (blocks) apply. */
   "post:new": (payload: { postId: string; authorId: string }) => void;
   "post:deleted": (payload: { postId: string }) => void;
+  "screenshare:incoming": (payload: ScreenShareIncomingPayload) => void;
+  "screenshare:response": (payload: ScreenShareResponsePayload) => void;
+  "screenshare:signal": (payload: ScreenShareSignalPayload) => void;
+  "screenshare:stop": (payload: ScreenShareStopPayload) => void;
 }
 
 export interface ClientToServerEvents {
@@ -115,6 +156,11 @@ export interface ClientToServerEvents {
   "presence:set": (payload: { status: "online" | "away" }) => void;
   "feed:subscribe": () => void;
   "feed:unsubscribe": () => void;
+  "screenshare:request": (payload: ScreenShareRequestPayload, ack?: AckCallback<{ status: "sent" }>) => void;
+  "screenshare:accept": (payload: { conversationId: string }) => void;
+  "screenshare:reject": (payload: { conversationId: string }) => void;
+  "screenshare:signal": (payload: ScreenShareSignalPayload) => void;
+  "screenshare:stop": (payload: ScreenShareStopPayload) => void;
 }
 
 export interface SocketData {
