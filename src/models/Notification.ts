@@ -1,4 +1,6 @@
 import { Schema, model, models, type Model, type Types } from "mongoose";
+import type { E2EEEnvelope } from "@/types/e2ee";
+import { E2EEEnvelopeSchema } from "./e2ee";
 
 /**
  * One unread notification per (recipient, conversation): repeated messages
@@ -14,6 +16,8 @@ export interface NotificationDoc {
   conversationId: Types.ObjectId;
   messageId?: Types.ObjectId | null;
   preview: string;
+  /** Encrypted message preview, readable only by the recipient. */
+  e2ee?: E2EEEnvelope | null;
   count: number;
   read: boolean;
   readAt?: Date | null;
@@ -29,6 +33,7 @@ const NotificationSchema = new Schema<NotificationDoc>(
     conversationId: { type: Schema.Types.ObjectId, ref: "Conversation", required: true },
     messageId: { type: Schema.Types.ObjectId, ref: "Message", default: null },
     preview: { type: String, maxlength: 140, default: "" },
+    e2ee: { type: E2EEEnvelopeSchema, default: null },
     count: { type: Number, default: 1, min: 1 },
     read: { type: Boolean, default: false },
     readAt: { type: Date, default: null },

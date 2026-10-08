@@ -9,6 +9,8 @@ import { useCurrentUser } from "@/components/providers/session-provider";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/client/api";
 import { disconnectSocket } from "@/lib/client/socket";
+import { clearE2EECaches } from "@/lib/e2ee/client";
+import { forgetDevice, resetE2EE } from "@/lib/e2ee/keystore";
 
 export function useSignOut() {
   const router = useRouter();
@@ -17,6 +19,10 @@ export function useSignOut() {
     try {
       await api("/api/auth/logout", { method: "POST" });
     } finally {
+      // Signing out removes the unlocked key from this device.
+      await forgetDevice();
+      clearE2EECaches();
+      resetE2EE();
       disconnectSocket();
       queryClient.clear();
       router.replace("/login");

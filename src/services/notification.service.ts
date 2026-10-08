@@ -4,6 +4,7 @@ import { realtime } from "@/lib/socket/emitter";
 import { notificationRepository } from "@/repositories/notification.repository";
 import { userRepository, type UserRecord } from "@/repositories/user.repository";
 import type { NotificationDTO, Paginated } from "@/types";
+import type { E2EEEnvelope } from "@/types/e2ee";
 import { toNotificationDTO, toPublicUser } from "./serializers";
 
 export const notificationService = {
@@ -14,6 +15,7 @@ export const notificationService = {
     conversationId: Types.ObjectId;
     messageId: Types.ObjectId;
     preview: string;
+    e2ee?: E2EEEnvelope | null;
   }): Promise<void> {
     const notification = await notificationRepository.upsertMessageNotification({
       recipientId: params.recipientId,
@@ -21,6 +23,7 @@ export const notificationService = {
       conversationId: params.conversationId,
       messageId: params.messageId,
       preview: params.preview.slice(0, 140),
+      e2ee: params.e2ee,
     });
     if (!notification) return;
     realtime.toUser(params.recipientId.toString(), "notification:new", {

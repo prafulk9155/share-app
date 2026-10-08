@@ -21,18 +21,30 @@ import type { StagedFile } from "@/lib/client/outbox";
 import { queryKeys } from "@/lib/client/query-keys";
 import { MESSAGE_EDIT_WINDOW_MS } from "@/lib/constants";
 import { releaseStaged, stageFiles } from "@/lib/client/staging";
-import type { AttachmentDTO, MessageDTO } from "@/types";
+import type { MessageDTO } from "@/types";
+import { ConversationCryptoContext, openContextFor, type RenderPayload } from "@/hooks/useE2EE";
 import { ChatHeader } from "./ChatHeader";
 import { ChatRequestPanel, REQUEST_RESTRICTIONS } from "./ChatRequestPanel";
 import { ConfirmDialog, ReportDialog } from "./Dialogs";
 import { SayHello } from "./EmptyStates";
-import { ImageViewer } from "./ImageViewer";
+import { ImageViewer, type ViewerImage } from "./ImageViewer";
 import { MessageComposer, RestrictedComposer, type ComposerHandle } from "./MessageComposer";
 import { MessageList, MessageListSkeleton } from "./MessageList";
 import { TypingIndicator } from "./TypingIndicator";
 import { UserProfilePanel } from "./UserProfilePanel";
 
 const PANEL_PREF_KEY = "pulse:details-panel";
+
+/** Short quote of a message for replies (from its decrypted payload). */
+function snippetFor(payload: RenderPayload): string {
+  const text = payload.text.replace(/\s+/g, " ").trim();
+  if (text) return text.length > 120 ? `${text.slice(0, 119)}…` : text;
+  const first = payload.attachments[0];
+  if (!first) return "";
+  return first.kind === "image" ? "📷 Photo" : `📄 ${first.name}`;
+}
+
+type Selected = { message: MessageDTO; payload: RenderPayload };
 const PANEL_PREF_EVENT = "pulse:details-panel-change";
 
 /** Whether the details column is open on wide screens (persisted per browser). */
@@ -91,10 +103,10 @@ export function ConversationView({ conversationId }: { conversationId: string })
   const chat = useChat(conversationId);
   const isWide = useMediaQuery("(min-width: 1280px)", true);
 
-  const [replyTo, setReplyTo] = useState<MessageDTO | null>(null);
-  const [editing, setEditing] = useState<MessageDTO | null>(null);
+  const [replyTo, setReplyTo] = useState<Selected | null>(null);
+  const [editing, setEditing] = useState<Selected | null>(null);
   const [staged, setStaged] = useState<StagedFile[]>([]);
-  const [viewer, setViewer] = useState<{ images: AttachmentDTO[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const widePanelOpen = useSyncExternalStore(panelPreference.subscribe, panelPreference.get, () => false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const panelOpen = isWide ? widePanelOpen : overlayOpen;
@@ -170,32 +182,33 @@ export function ConversationView({ conversationId }: { conversationId: string })
 
   const actions = useMemo(
     () => ({
-      onReply: (m: MessageDTO) => {
+      onReply: (m: MessageDTO, payload: RenderPayload) => {
         setEditing(null);
-        setReplyTo(m);
+        setReplyTo({ message: m, payload });
       },
-      onEdit: (m: MessageDTO) => {
+      onEdit: (m: MessageDTO, payload: RenderPayload) => {
         if (Date.now() - new Date(m.createdAt).getTime() > MESSAGE_EDIT_WINDOW_MS) {
           toast.error("This message can no longer be edited");
           return;
         }
         setReplyTo(null);
-        setEditing(m);
+        setEditing({ message: m, payload });
       },
       onDelete: (m: MessageDTO) => setConfirmDelete(m),
-      onCopy: (m: MessageDTO) =>
-        void navigator.clipboard.writeText(m.content).then(
+      onCopy: (text: string) =>
+        void navigator.clipboard.writeText(text).then(
           () => toast.success("Copied to clipboard"),
           () => toast.error("Couldn't copy"),
         ),
       onRetry: chat.retry,
       onDiscard: chat.discard,
-      onOpenImages: (images: AttachmentDTO[], index: number) => setViewer({ images, index }),
+      onOpenImages: (images: ViewerImage[], index: number) => setViewer({ images, index }),
     }),
     [chat.discard, chat.retry],
   );
 
   const typing = useIsTyping(conversationId, conversation?.participant.id);
+  const cryptoContext = useMemo(() => (conversation ? openContextFor(conversation, me.id) : null), [conversation, me.id]);
 
   if (isPending && !conversation) {
     return (
@@ -236,6 +249,7 @@ export function ConversationView({ conversationId }: { conversationId: string })
   );
 
   return (
+    <ConversationCryptoContext value={cryptoContext}>
     <div {...getRootProps({ className: "relative flex h-full min-w-0 flex-1 outline-none" })}>
       <input {...getInputProps()} />
       <section className="flex min-w-0 flex-1 flex-col bg-chat-surface" aria-label={`Conversation with ${conversation.participant.name}`}>
@@ -270,7 +284,7 @@ export function ConversationView({ conversationId }: { conversationId: string })
               <SayHello
                 name={conversation.participant.name}
                 disabled={!canWrite}
-                onWave={() => chat.send({ content: "👋", files: [], replyTo: null })}
+                onWave={() => chat.send({ content: "👋", files: [], reply: null })}
               />
             }
             footer={<TypingIndicator name={conversation.participant.name.split(" ")[0]!} visible={typing && canWrite} />}
@@ -280,13 +294,13 @@ export function ConversationView({ conversationId }: { conversationId: string })
 
         {canWrite ? (
           <MessageComposer
-            key={`${conversationId}:${editing?.id ?? "compose"}`}
+            key={`${conversationId}:${editing?.message.id ?? "compose"}`}
             ref={composerRef}
             conversation={conversation}
-            replyTo={replyTo}
-            editing={editing}
+            replyTo={replyTo ? { text: snippetFor(replyTo.payload) } : null}
+            editing={editing ? { id: editing.message.id, text: editing.payload.text } : null}
             staged={staged}
-            replyAuthor={replyTo?.senderId === me.id ? "yourself" : conversation.participant.name}
+            replyAuthor={replyTo?.message.senderId === me.id ? "yourself" : conversation.participant.name}
             onCancelReply={() => setReplyTo(null)}
             onCancelEdit={() => setEditing(null)}
             onAddFiles={(files) => void addFiles(files)}
@@ -297,12 +311,25 @@ export function ConversationView({ conversationId }: { conversationId: string })
               })
             }
             onSend={(content) => {
-              chat.send({ content, files: staged, replyTo });
+              chat.send({
+                content,
+                files: staged,
+                reply: replyTo
+                  ? { messageId: replyTo.message.id, senderId: replyTo.message.senderId, snippet: snippetFor(replyTo.payload) }
+                  : null,
+              });
               setStaged([]);
               setReplyTo(null);
             }}
-            onSubmitEdit={(message, content) => {
-              chat.edit({ id: message.id, content });
+            onSubmitEdit={(content) => {
+              if (editing) {
+                const reply = editing.payload.reply;
+                chat.edit({
+                  id: editing.message.id,
+                  text: content,
+                  reply: reply ? { messageId: reply.messageId, senderId: reply.senderId, snippet: reply.snippet } : null,
+                });
+              }
               setEditing(null);
             }}
           />
@@ -381,5 +408,6 @@ export function ConversationView({ conversationId }: { conversationId: string })
         onReported={(alsoBlock) => alsoBlock && !conversation.isBlockedByMe && blockMutation.mutate(true)}
       />
     </div>
+    </ConversationCryptoContext>
   );
 }

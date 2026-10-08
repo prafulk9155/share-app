@@ -2,16 +2,22 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Ban, CalendarDays, Download, Flag, ImageIcon, Loader2, MessageCircle, X } from "lucide-react";
+import { Ban, CalendarDays, Download, Flag, ImageIcon, Loader2, Lock, MessageCircle, X } from "lucide-react";
+import { useCurrentUser } from "@/components/providers/session-provider";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AnimatedTabs, TabPanel } from "@/components/ui/tabs";
+import { useMessagePayload, type RenderAttachment } from "@/hooks/useE2EE";
 import { usePresence } from "@/hooks/usePresence";
 import { api } from "@/lib/client/api";
 import { queryKeys } from "@/lib/client/query-keys";
+import { safetyNumber } from "@/lib/e2ee/crypto";
 import { formatBytes, formatJoined, middleTruncate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AttachmentDTO, ConversationDTO, MediaItemDTO, Paginated } from "@/types";
-import { FileTypeIcon } from "./FileMessage";
+import type { ConversationDTO, MessageDTO, Paginated } from "@/types";
+import { DownloadButton, FileTypeIcon } from "./FileMessage";
+import { toViewerImages, useThumbnailSrc } from "./ImageMessage";
+import type { ViewerImage } from "./ImageViewer";
 import { PresenceText } from "./PresenceText";
 import { UserAvatar } from "./UserAvatar";
 
@@ -19,7 +25,7 @@ function useMedia(conversationId: string, kind: "image" | "file", enabled: boole
   return useInfiniteQuery({
     queryKey: queryKeys.media(conversationId, kind),
     queryFn: ({ pageParam, signal }) =>
-      api<Paginated<MediaItemDTO>>(
+      api<Paginated<MessageDTO>>(
         `/api/conversations/${conversationId}/media?kind=${kind}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
         { signal },
       ),
@@ -40,24 +46,47 @@ function LoadMore({ onVisible, active }: { onVisible: () => void; active: boolea
   return <div ref={ref} className="h-2" />;
 }
 
-function SharedMedia({ conversationId, onOpen }: { conversationId: string; onOpen: (images: AttachmentDTO[], index: number) => void }) {
+function MediaThumb({ attachment, onClick }: { attachment: RenderAttachment; onClick: () => void }) {
+  const { src } = useThumbnailSrc(attachment);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="aspect-square overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- decrypted object URL / signed URL
+        <img src={src} alt={attachment.name} loading="lazy" className="size-full object-cover" />
+      ) : (
+        <span className="block size-full animate-pulse bg-muted" />
+      )}
+    </button>
+  );
+}
+
+/** One message's images (decrypted on the device). */
+function MessageImages({ message, onOpen }: { message: MessageDTO; onOpen: (images: ViewerImage[], index: number) => void }) {
+  const { payload } = useMessagePayload(message);
+  const images = payload?.attachments.filter((a) => a.kind === "image") ?? [];
+  return (
+    <>
+      {images.map((attachment, index) => (
+        <MediaThumb key={attachment.id} attachment={attachment} onClick={() => onOpen(toViewerImages(images), index)} />
+      ))}
+    </>
+  );
+}
+
+function SharedMedia({ conversationId, onOpen }: { conversationId: string; onOpen: (images: ViewerImage[], index: number) => void }) {
   const media = useMedia(conversationId, "image", true);
-  const items = useMemo(() => media.data?.pages.flatMap((p) => p.items) ?? [], [media.data]);
+  const messages = useMemo(() => media.data?.pages.flatMap((p) => p.items) ?? [], [media.data]);
   if (media.isPending) return <PanelLoading />;
-  if (items.length === 0) return <PanelEmpty icon={ImageIcon} text="Photos you share will appear here" />;
+  if (messages.length === 0) return <PanelEmpty icon={ImageIcon} text="Photos you share will appear here" />;
   return (
     <>
       <div className="grid grid-cols-3 gap-1">
-        {items.map((item, index) => (
-          <button
-            key={`${item.messageId}-${item.fileId}`}
-            type="button"
-            onClick={() => onOpen(items, index)}
-            className="aspect-square overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={item.thumbnailUrl ?? item.url} alt={item.originalName} loading="lazy" className="size-full object-cover" />
-          </button>
+        {messages.map((message) => (
+          <MessageImages key={message.id} message={message} onOpen={onOpen} />
         ))}
       </div>
       <LoadMore active={Boolean(media.hasNextPage) && !media.isFetchingNextPage} onVisible={() => void media.fetchNextPage()} />
@@ -65,33 +94,95 @@ function SharedMedia({ conversationId, onOpen }: { conversationId: string; onOpe
   );
 }
 
+/** One message's documents (decrypted on the device). */
+function MessageFiles({ message }: { message: MessageDTO }) {
+  const { payload } = useMessagePayload(message);
+  const files = payload?.attachments.filter((a) => a.kind === "file") ?? [];
+  return (
+    <>
+      {files.map((file) => (
+        <li key={file.id} className="flex items-center gap-3 rounded-lg p-2 transition hover:bg-accent">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <FileTypeIcon mimeType={file.mime} name={file.name} className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{middleTruncate(file.name, 28)}</span>
+            <span className="block text-xs text-muted-foreground">
+              {formatBytes(file.size)} · {new Date(message.createdAt).toLocaleDateString()}
+            </span>
+          </span>
+          <DownloadButton file={file} className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background" />
+        </li>
+      ))}
+    </>
+  );
+}
+
 function SharedFiles({ conversationId }: { conversationId: string }) {
   const files = useMedia(conversationId, "file", true);
-  const items = useMemo(() => files.data?.pages.flatMap((p) => p.items) ?? [], [files.data]);
+  const messages = useMemo(() => files.data?.pages.flatMap((p) => p.items) ?? [], [files.data]);
   if (files.isPending) return <PanelLoading />;
-  if (items.length === 0) return <PanelEmpty icon={Download} text="Documents you share will appear here" />;
+  if (messages.length === 0) return <PanelEmpty icon={Download} text="Documents you share will appear here" />;
   return (
     <ul className="space-y-1">
-      {items.map((item) => {
-        return (
-          <li key={`${item.messageId}-${item.fileId}`}>
-            <a href={`${item.url}?download=1`} download={item.originalName} className="flex items-center gap-3 rounded-lg p-2 transition hover:bg-accent">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                <FileTypeIcon mimeType={item.mimeType} name={item.originalName} className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{middleTruncate(item.originalName, 28)}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {formatBytes(item.size)} · {new Date(item.createdAt).toLocaleDateString()}
-                </span>
-              </span>
-              <Download className="size-4 shrink-0 text-muted-foreground" />
-            </a>
-          </li>
-        );
-      })}
+      {messages.map((message) => (
+        <MessageFiles key={message.id} message={message} />
+      ))}
       <LoadMore active={Boolean(files.hasNextPage) && !files.isFetchingNextPage} onVisible={() => void files.fetchNextPage()} />
     </ul>
+  );
+}
+
+/** Lets both people confirm, out of band, that no one swapped their encryption keys. */
+function SecurityCode({ conversation }: { conversation: ConversationDTO }) {
+  const me = useCurrentUser();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
+  const mine = me.e2ee?.publicKey ?? null;
+  const theirs = conversation.e2ee.participantPublicKey;
+
+  if (!theirs) {
+    return (
+      <p className="flex items-start gap-2 rounded-lg bg-muted/60 p-3 text-left text-xs text-muted-foreground">
+        <Lock className="mt-0.5 size-3.5 shrink-0" /> @{conversation.participant.username} hasn&apos;t set up end-to-end encryption yet.
+      </p>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          if (mine) void safetyNumber(mine, theirs).then(setCode);
+        }}
+        className="flex w-full items-start gap-2 rounded-lg bg-muted/60 p-3 text-left text-xs text-muted-foreground transition hover:bg-accent"
+      >
+        <Lock className="mt-0.5 size-3.5 shrink-0 text-success" />
+        <span>
+          Messages and files are <span className="font-medium text-foreground">end-to-end encrypted</span>. Tap to verify the security code.
+        </span>
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Security code</DialogTitle>
+            <DialogDescription>
+              Compare these numbers with @{conversation.participant.username} in person or on a call. If they match, nobody — including the server — can read your messages.
+            </DialogDescription>
+          </DialogHeader>
+          {code ? (
+            <div className="grid grid-cols-4 gap-x-4 gap-y-2 rounded-xl bg-muted p-4 text-center font-mono text-lg tracking-wider">
+              {code.split(" ").map((group, i) => (
+                <span key={i}>{group}</span>
+              ))}
+            </div>
+          ) : (
+            <PanelLoading />
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -128,7 +219,7 @@ export function UserProfilePanel({
   onMessage: () => void;
   onToggleBlock: () => void;
   onReport: () => void;
-  onOpenImages: (images: AttachmentDTO[], index: number) => void;
+  onOpenImages: (images: ViewerImage[], index: number) => void;
   className?: string;
 }) {
   const { participant } = conversation;
@@ -177,6 +268,10 @@ export function UserProfilePanel({
               <Flag /> Report
             </Button>
           </div>
+        </div>
+
+        <div className="px-4 pb-4">
+          <SecurityCode conversation={conversation} />
         </div>
 
         <div className="border-t border-border px-4 pt-4 pb-6">

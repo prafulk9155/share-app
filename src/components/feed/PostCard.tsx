@@ -13,30 +13,28 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useOpenConversation } from "@/hooks/useConversations";
 import { api, errorMessage } from "@/lib/client/api";
 import { formatRelative } from "@/lib/format";
-import type { AttachmentDTO, PostDTO } from "@/types";
+import type { ViewerImage } from "@/components/chat/ImageViewer";
+import type { PostDTO } from "@/types";
 import { removePost } from "./feed-cache";
 
-export function postImageAttachment(post: PostDTO): AttachmentDTO | null {
+export function postViewerImage(post: PostDTO): ViewerImage | null {
   if (!post.image) return null;
   return {
-    fileId: `post-${post.id}`,
-    originalName: `${post.author.username}-post.jpg`,
-    mimeType: "image/*",
+    key: `post-${post.id}`,
+    name: `${post.author.username}-post.jpg`,
     size: post.image.size,
-    kind: "image",
     url: post.image.url,
     thumbnailUrl: post.image.thumbnailUrl,
-    width: post.image.width,
-    height: post.image.height,
   };
 }
 
-export const PostCard = memo(function PostCard({ post, onOpenImage }: { post: PostDTO; onOpenImage: (image: AttachmentDTO) => void }) {
+export const PostCard = memo(function PostCard({ post, onOpenImage }: { post: PostDTO; onOpenImage: (image: ViewerImage) => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const open = useOpenConversation();
-  const image = postImageAttachment(post);
+  const image = post.image;
+  const viewerImage = postViewerImage(post);
 
   const remove = useMutation({
     mutationFn: () => api(`/api/posts/${post.id}`, { method: "DELETE" }),
@@ -93,13 +91,13 @@ export const PostCard = memo(function PostCard({ post, onOpenImage }: { post: Po
       {image && (
         <button
           type="button"
-          onClick={() => onOpenImage(image)}
+          onClick={() => viewerImage && onOpenImage(viewerImage)}
           className="mt-3 block w-full overflow-hidden rounded-xl border border-border bg-muted"
           style={image.width && image.height ? { aspectRatio: `${image.width} / ${image.height}`, maxHeight: 520 } : { height: 320 }}
           aria-label="Open image"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- authenticated signed URL */}
-          <img src={image.thumbnailUrl ?? image.url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+          <img src={image.thumbnailUrl} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
         </button>
       )}
       <ConfirmDialog

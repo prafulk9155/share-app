@@ -1,6 +1,8 @@
 import { Schema, model, models, type Model, type Types } from "mongoose";
 import { MAX_MESSAGE_LENGTH } from "@/lib/constants";
 import type { AttachmentKind, MessageType } from "@/types";
+import type { E2EEEnvelope } from "@/types/e2ee";
+import { E2EEEnvelopeSchema } from "./e2ee";
 
 export type StoredMessageStatus = "sent" | "delivered" | "read";
 
@@ -13,6 +15,8 @@ export interface MessageAttachment {
   width?: number | null;
   height?: number | null;
   hasThumbnail: boolean;
+  /** Opaque client-encrypted blob (end-to-end encrypted message). */
+  encrypted?: boolean;
 }
 
 export interface ReplyPreview {
@@ -31,6 +35,10 @@ export interface MessageDoc {
   clientId?: string | null;
   type: MessageType;
   content: string;
+  /** End-to-end encrypted body; when set, `content` is empty. */
+  e2ee?: E2EEEnvelope | null;
+  /** Small encrypted preview for chat lists and notifications. */
+  e2eePreview?: E2EEEnvelope | null;
   attachments: MessageAttachment[];
   replyTo?: Types.ObjectId | null;
   replyPreview?: ReplyPreview | null;
@@ -53,6 +61,7 @@ const AttachmentSchema = new Schema<MessageAttachment>(
     width: { type: Number, default: null },
     height: { type: Number, default: null },
     hasThumbnail: { type: Boolean, default: false },
+    encrypted: { type: Boolean, default: false },
   },
   { _id: false },
 );
@@ -74,6 +83,8 @@ const MessageSchema = new Schema<MessageDoc>(
     clientId: { type: String, default: null },
     type: { type: String, enum: ["text", "image", "file", "system"], required: true },
     content: { type: String, default: "", maxlength: MAX_MESSAGE_LENGTH },
+    e2ee: { type: E2EEEnvelopeSchema, default: null },
+    e2eePreview: { type: E2EEEnvelopeSchema, default: null },
     attachments: { type: [AttachmentSchema], default: [] },
     replyTo: { type: Schema.Types.ObjectId, ref: "Message", default: null },
     replyPreview: { type: ReplyPreviewSchema, default: null },

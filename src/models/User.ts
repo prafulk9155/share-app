@@ -3,6 +3,24 @@ import { BIO_MAX_LENGTH, NAME_MAX_LENGTH } from "@/lib/constants";
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH } from "@/lib/validation/username";
 import type { AllowMessagesFrom } from "@/types";
 
+export interface E2EEIdentity {
+  keyId: string;
+  publicKey: string;
+  createdAt: Date;
+}
+
+export interface WrappedKey {
+  id: string;
+  type: "passkey" | "recovery";
+  label: string;
+  credentialId?: string | null;
+  salt: string;
+  iv: string;
+  wrapped: string;
+  iterations?: number | null;
+  createdAt: Date;
+}
+
 export interface UserDoc {
   _id: Types.ObjectId;
   name: string;
@@ -25,6 +43,12 @@ export interface UserDoc {
   /** Set once the user follows the link sent to their email address. */
   emailVerifiedAt?: Date | null;
   emailVerification?: { tokenHash: string; expiresAt: Date } | null;
+  /** Current end-to-end encryption identity (public half only). */
+  e2ee?: E2EEIdentity | null;
+  /** Every identity public key the user has had, so old messages stay decryptable for the other side. */
+  e2eeKeyHistory?: E2EEIdentity[];
+  /** Private key copies, each encrypted in the browser with a passkey- or recovery-derived key. */
+  e2eeWrappedKeys?: WrappedKey[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -63,6 +87,34 @@ const UserSchema = new Schema<UserDoc>(
     },
     passwordChangedAt: { type: Date, default: null, select: false },
     emailVerifiedAt: { type: Date, default: null },
+    e2ee: {
+      type: new Schema({ keyId: String, publicKey: String, createdAt: Date }, { _id: false }),
+      default: null,
+    },
+    e2eeKeyHistory: {
+      type: [new Schema({ keyId: String, publicKey: String, createdAt: Date }, { _id: false })],
+      default: [],
+    },
+    e2eeWrappedKeys: {
+      type: [
+        new Schema(
+          {
+            id: { type: String, required: true },
+            type: { type: String, enum: ["passkey", "recovery"], required: true },
+            label: { type: String, maxlength: 60, default: "" },
+            credentialId: { type: String, default: null },
+            salt: { type: String, required: true },
+            iv: { type: String, required: true },
+            wrapped: { type: String, required: true },
+            iterations: { type: Number, default: null },
+            createdAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+      select: false,
+    },
     emailVerification: {
       type: new Schema({ tokenHash: String, expiresAt: Date }, { _id: false }),
       default: null,

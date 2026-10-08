@@ -2,10 +2,12 @@
 
 import { useEffect } from "react";
 import { useParams } from "next/navigation";
+import { useCurrentUser } from "@/components/providers/session-provider";
 import { useTotalUnread } from "@/hooks/useConversations";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useSocket } from "@/hooks/useSocket";
 import { AWAY_AFTER_MS, APP_NAME } from "@/lib/constants";
+import { initE2EE } from "@/lib/e2ee/keystore";
 import { cn } from "@/lib/utils";
 import { AppHeader } from "./AppHeader";
 import { ConnectionBanner } from "./ConnectionStatus";
@@ -40,6 +42,14 @@ function useAwayReporting() {
   }, [socket, status]);
 }
 
+/** Loads this user's encryption keys (and whether this device is unlocked). */
+function useE2EEInit() {
+  const { id } = useCurrentUser();
+  useEffect(() => {
+    void initE2EE(id);
+  }, [id]);
+}
+
 function useUnreadTitle() {
   const unread = useTotalUnread();
   useEffect(() => {
@@ -48,6 +58,7 @@ function useUnreadTitle() {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  useE2EEInit();
   useRealtimeSync();
   useAwayReporting();
   useUnreadTitle();

@@ -4,6 +4,8 @@
  * appear here.
  */
 
+import type { E2EEEnvelope } from "./e2ee";
+
 export type PresenceStatus = "online" | "away" | "offline";
 
 export interface PresenceInfo {
@@ -38,6 +40,8 @@ export interface CurrentUser {
   username: string;
   email: string;
   emailVerified: boolean;
+  /** The user's current encryption identity, or null until set up. */
+  e2ee: { keyId: string; publicKey: string } | null;
   avatarUrl: string | null;
   bio: string | null;
   joinedAt: string;
@@ -56,6 +60,8 @@ export interface AttachmentDTO {
   thumbnailUrl: string | null;
   width: number | null;
   height: number | null;
+  /** Client-encrypted blob: fetch via /api/files/:id/blob and decrypt with the key from the message. */
+  encrypted: boolean;
 }
 
 export type MessageType = "text" | "image" | "file" | "system";
@@ -78,6 +84,8 @@ export interface MessageDTO {
   senderId: string;
   type: MessageType;
   content: string;
+  /** End-to-end encrypted body (content is empty when set). */
+  e2ee: E2EEEnvelope | null;
   attachments: AttachmentDTO[];
   replyTo: ReplyPreviewDTO | null;
   status: MessageStatus;
@@ -96,6 +104,8 @@ export interface LastMessageDTO {
   preview: string;
   status: MessageStatus;
   deleted: boolean;
+  /** Encrypted preview; decrypt on the device. */
+  e2ee: E2EEEnvelope | null;
   createdAt: string;
 }
 
@@ -113,6 +123,8 @@ export type ConversationRestriction =
   | "request_declined"
   /** The viewer declined the other person's request (they can still accept). */
   | "request_declined_by_me"
+  /** Accepted, but the other person hasn't set up end-to-end encryption yet. */
+  | "encryption_pending"
   | null;
 
 export type ChatRequestStatus = "none" | "pending" | "accepted" | "declined";
@@ -133,6 +145,8 @@ export interface ConversationDTO {
   unreadCount: number;
   isBlockedByMe: boolean;
   request: ChatRequestDTO;
+  /** The other participant's current encryption key (null until they set up encryption). */
+  e2ee: { participantKeyId: string | null; participantPublicKey: string | null };
   canMessage: boolean;
   restriction: ConversationRestriction;
   createdAt: string;
@@ -145,6 +159,7 @@ export interface NotificationDTO {
   conversationId: string;
   messageId: string | null;
   preview: string;
+  e2ee: E2EEEnvelope | null;
   count: number;
   read: boolean;
   createdAt: string;

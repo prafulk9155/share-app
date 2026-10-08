@@ -7,6 +7,7 @@ import type { ConversationRecord } from "@/repositories/conversation.repository"
 import type { FileRecord } from "@/repositories/file.repository";
 import type { MessageRecord } from "@/repositories/message.repository";
 import type { UserRecord } from "@/repositories/user.repository";
+import type { E2EEEnvelope } from "@/types/e2ee";
 import type {
   AttachmentDTO,
   ChatRequestDTO,
@@ -22,6 +23,12 @@ import type {
 } from "@/types";
 
 const iso = (d: Date | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
+
+/** Copies only the envelope fields (lean subdocuments may carry extras). */
+export function toEnvelope(envelope: E2EEEnvelope | null | undefined): E2EEEnvelope | null {
+  if (!envelope) return null;
+  return { v: 1, iv: envelope.iv, ct: envelope.ct, sk: envelope.sk, rk: envelope.rk };
+}
 
 export function avatarUrl(user: Pick<UserRecord, "_id" | "avatar">): string | null {
   return user.avatar ? `/api/users/${user._id.toString()}/avatar?v=${user.avatar.version}` : null;
@@ -59,6 +66,7 @@ export function toCurrentUser(user: UserRecord): CurrentUser {
     username: user.username,
     email: user.email,
     emailVerified: Boolean(user.emailVerifiedAt),
+    e2ee: user.e2ee ? { keyId: user.e2ee.keyId, publicKey: user.e2ee.publicKey } : null,
     avatarUrl: avatarUrl(user),
     bio: user.bio ?? null,
     joinedAt: new Date(user.createdAt).toISOString(),
@@ -85,6 +93,7 @@ export function toAttachmentDTO(attachment: MessageAttachment): AttachmentDTO {
     thumbnailUrl: attachment.hasThumbnail ? fileUrl(attachment.fileId, "thumb") : null,
     width: attachment.width ?? null,
     height: attachment.height ?? null,
+    encrypted: Boolean(attachment.encrypted),
   };
 }
 
@@ -99,6 +108,7 @@ export function toFileDTO(file: FileRecord): FileDTO {
     thumbnailUrl: file.thumbnailKey ? fileUrl(file._id, "thumb") : null,
     width: file.width ?? null,
     height: file.height ?? null,
+    encrypted: Boolean(file.encrypted),
     conversationId: file.conversationId.toString(),
     createdAt: new Date(file.createdAt).toISOString(),
   };
@@ -113,6 +123,7 @@ export function toMessageDTO(message: MessageRecord): MessageDTO {
     senderId: message.senderId.toString(),
     type: message.type,
     content: deleted ? "" : message.content,
+    e2ee: deleted ? null : toEnvelope(message.e2ee),
     attachments: deleted ? [] : (message.attachments ?? []).map(toAttachmentDTO),
     replyTo:
       message.replyTo && message.replyPreview
@@ -173,6 +184,7 @@ export function toLastMessageDTO(conversation: ConversationRecord, viewerId: str
     preview: last.deleted ? "Message deleted" : last.preview,
     status,
     deleted: last.deleted,
+    e2ee: last.deleted ? null : toEnvelope(last.e2ee),
     createdAt: createdAt.toISOString(),
   };
 }
@@ -215,6 +227,9 @@ export function toConversationDTO(params: {
   else if (request.status === "none") {
     // The viewer would be the one asking; contacts-only users don't take requests from strangers.
     restriction = participant.privacy?.allowMessagesFrom === "contacts" ? "restricted" : "request_required";
+  } else if (!participant.e2ee) {
+    // Messages are end-to-end encrypted: there's no key to encrypt to yet.
+    restriction = "encryption_pending";
   }
 
   return {
@@ -229,6 +244,10 @@ export function toConversationDTO(params: {
     unreadCount: conversation.unread?.[viewerId] ?? 0,
     isBlockedByMe: relation.blockedByMe,
     request,
+    e2ee: {
+      participantKeyId: participant.e2ee?.keyId ?? null,
+      participantPublicKey: participant.e2ee?.publicKey ?? null,
+    },
     canMessage: restriction === null,
     restriction,
     createdAt: new Date(conversation.createdAt).toISOString(),
@@ -243,6 +262,7 @@ export function toNotificationDTO(notification: NotificationDoc, actor: PublicUs
     conversationId: notification.conversationId.toString(),
     messageId: notification.messageId?.toString() ?? null,
     preview: notification.preview,
+    e2ee: toEnvelope(notification.e2ee),
     count: notification.count,
     read: notification.read,
     createdAt: new Date(notification.createdAt).toISOString(),

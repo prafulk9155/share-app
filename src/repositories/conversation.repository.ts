@@ -77,6 +77,15 @@ export const conversationRepository = {
       .exec();
   },
 
+  /** Every conversation the user is in (bounded), e.g. to announce a new encryption key. */
+  listAllForUser(userId: string, limit: number): Promise<ConversationRecord[]> {
+    return ConversationModel.find({ participants: oid(userId) })
+      .sort({ lastActivityAt: -1 })
+      .limit(limit)
+      .lean<ConversationRecord[]>()
+      .exec();
+  },
+
   /** Records a new message: last-message snapshot, activity time and recipient unread count. */
   applyNewMessage(conversationId: Types.ObjectId, snapshot: LastMessageSnapshot, recipientId: string): Promise<ConversationRecord | null> {
     return ConversationModel.findByIdAndUpdate(
@@ -142,7 +151,7 @@ export const conversationRepository = {
   updateLastMessageIfCurrent(
     conversationId: Types.ObjectId,
     messageId: Types.ObjectId,
-    update: Partial<Pick<LastMessageSnapshot, "preview" | "deleted" | "type">>,
+    update: Partial<Pick<LastMessageSnapshot, "preview" | "deleted" | "type" | "e2ee">>,
   ): Promise<ConversationRecord | null> {
     const set: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(update)) set[`lastMessage.${key}`] = value;

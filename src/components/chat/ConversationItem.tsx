@@ -1,8 +1,9 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import Link from "next/link";
 import { Ban } from "lucide-react";
+import { openContextFor, usePreviewText } from "@/hooks/useE2EE";
 import { usePresence } from "@/hooks/usePresence";
 import { useIsTyping } from "@/hooks/useTyping";
 import { formatListTimestamp } from "@/lib/format";
@@ -25,6 +26,13 @@ export const ConversationItem = memo(function ConversationItem({
   const presence = usePresence(hidden ? null : participant.id, participant.presence);
   const typing = useIsTyping(conversation.id, participant.id);
   const mine = lastMessage?.senderId === meId;
+  const cryptoContext = useMemo(() => openContextFor(conversation, meId), [conversation, meId]);
+  const preview = usePreviewText(
+    lastMessage && !lastMessage.deleted ? lastMessage.e2ee : null,
+    lastMessage ? { conversationId: conversation.id, senderId: lastMessage.senderId } : null,
+    cryptoContext,
+    lastMessage?.preview ?? "",
+  );
 
   return (
     <Link
@@ -56,6 +64,8 @@ export const ConversationItem = memo(function ConversationItem({
               <span className="truncate">Request sent · waiting</span>
             ) : conversation.restriction === "request_declined" ? (
               <span className="truncate">Request declined</span>
+            ) : conversation.restriction === "encryption_pending" && !lastMessage ? (
+              <span className="truncate">Waiting for @{participant.username} to set up encryption</span>
             ) : conversation.isBlockedByMe ? (
               <span className="flex items-center gap-1 truncate">
                 <Ban className="size-3.5" /> Blocked
@@ -65,7 +75,7 @@ export const ConversationItem = memo(function ConversationItem({
                 {mine && !lastMessage.deleted && <MessageStatusIcon status={lastMessage.status} />}
                 <span className={cn("truncate", lastMessage.deleted && "italic")}>
                   {mine && !lastMessage.deleted ? "You: " : ""}
-                  {lastMessage.preview || "Message"}
+                  {preview || "Message"}
                 </span>
               </>
             ) : (

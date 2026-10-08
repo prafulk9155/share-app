@@ -1,5 +1,7 @@
 import { Schema, model, models, type Model, type Types } from "mongoose";
 import type { MessageType } from "@/types";
+import type { E2EEEnvelope } from "@/types/e2ee";
+import { E2EEEnvelopeSchema } from "./e2ee";
 
 export interface LastMessageSnapshot {
   messageId: Types.ObjectId;
@@ -7,6 +9,8 @@ export interface LastMessageSnapshot {
   type: MessageType;
   preview: string;
   deleted: boolean;
+  /** Encrypted preview (only the two participants can read it). */
+  e2ee?: E2EEEnvelope | null;
   createdAt: Date;
 }
 
@@ -49,6 +53,7 @@ const LastMessageSchema = new Schema<LastMessageSnapshot>(
     type: { type: String, enum: ["text", "image", "file", "system"], required: true },
     preview: { type: String, default: "" },
     deleted: { type: Boolean, default: false },
+    e2ee: { type: E2EEEnvelopeSchema, default: null },
     createdAt: { type: Date, required: true },
   },
   { _id: false },

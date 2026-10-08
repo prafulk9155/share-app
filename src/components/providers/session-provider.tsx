@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, UNAUTHORIZED_EVENT } from "@/lib/client/api";
 import { queryKeys } from "@/lib/client/query-keys";
 import { disconnectSocket } from "@/lib/client/socket";
+import { clearE2EECaches } from "@/lib/e2ee/client";
+import { resetE2EE } from "@/lib/e2ee/keystore";
 import type { CurrentUser } from "@/types";
 
 const SessionContext = createContext<CurrentUser | null>(null);
@@ -26,6 +28,8 @@ export function SessionProvider({ user, children }: { user: CurrentUser; childre
 
   useEffect(() => {
     const onUnauthorized = () => {
+      clearE2EECaches();
+      resetE2EE();
       disconnectSocket();
       queryClient.clear();
       router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);

@@ -27,6 +27,58 @@ export const fileService = {
    * Validates and stores an upload. The file stays "pending" until a message
    * references it; abandoned uploads are swept by cleanupOrphans().
    */
+  /**
+   * Stores a client-encrypted blob for an end-to-end encrypted message. The
+   * server can't inspect encrypted content, so type checks and thumbnails
+   * happen in the browser; the server enforces size, ownership and membership.
+   */
+  async uploadEncrypted(ownerId: string, conversationId: string, file: { buffer: Buffer; kind: "image" | "file" }): Promise<FileDTO> {
+    await enforceRateLimit("upload", ownerId, "You're uploading too quickly. Try again shortly.");
+    const conversation = await conversationService.requireParticipant(conversationId, ownerId);
+    const relation = await blockRepository.relation(ownerId, otherParticipantId(conversation, ownerId));
+    if (relation.blockedByMe || relation.blockedMe) throw new ForbiddenError("You can't send files in this conversation", "BLOCKED");
+    conversationService.assertAccepted(conversation);
+    // AES-GCM adds a 16-byte tag.
+    if (file.buffer.length === 0) throw new ValidationError("The file is empty");
+    if (file.buffer.length > getEnv().MAX_FILE_SIZE + 16) {
+      throw new PayloadTooLargeError(`Files can be at most ${Math.floor(getEnv().MAX_FILE_SIZE / (1024 * 1024))} MB`, "FILE_TOO_LARGE");
+    }
+
+    const storageKey = `${storageKeyBase(conversationId)}.bin`;
+    try {
+      await getStorage().upload(storageKey, file.buffer, { contentType: "application/octet-stream" });
+    } catch (err) {
+      logger.error({ err, event: "file.upload_failed", size: file.buffer.length }, "storage upload failed");
+      throw err;
+    }
+    const record = await fileRepository.create({
+      ownerId: new Types.ObjectId(ownerId),
+      conversationId: conversation._id,
+      messageId: null,
+      storageKey,
+      thumbnailKey: null,
+      originalName: "encrypted.bin",
+      mimeType: "application/octet-stream",
+      extension: "bin",
+      size: file.buffer.length,
+      kind: file.kind,
+      width: null,
+      height: null,
+      status: "pending",
+      encrypted: true,
+    });
+    logger.info({ event: "file.uploaded", fileId: record._id.toString(), size: record.size, encrypted: true }, "file uploaded");
+    return toFileDTO(record);
+  },
+
+  /** Streams an object's bytes (used for encrypted blobs, which the browser decrypts). */
+  async openBlob(viewerId: string, fileId: string): Promise<{ stream: import("node:stream").Readable; size: number }> {
+    const file = Types.ObjectId.isValid(fileId) ? await fileRepository.findById(fileId) : null;
+    if (!file) throw new NotFoundError("File not found", "FILE_NOT_FOUND");
+    await this.assertCanAccess(file, viewerId);
+    return getStorage().download(file.storageKey);
+  },
+
   async upload(ownerId: string, conversationId: string, file: { buffer: Buffer; name: string }): Promise<FileDTO> {
     await enforceRateLimit("upload", ownerId, "You're uploading too quickly. Try again shortly.");
     const conversation = await conversationService.requireParticipant(conversationId, ownerId);
@@ -93,6 +145,7 @@ export const fileService = {
       width,
       height,
       status: "pending",
+      encrypted: false,
     });
     logger.info(
       { event: "file.uploaded", fileId: record._id.toString(), size: record.size, mimeType: record.mimeType },

@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Newspaper, RotateCw } from "lucide-react";
-import { ImageViewer } from "@/components/chat/ImageViewer";
+import { ImageViewer, type ViewerImage } from "@/components/chat/ImageViewer";
 import { useCurrentUser } from "@/components/providers/session-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSocket } from "@/hooks/useSocket";
 import { api } from "@/lib/client/api";
 import { seedPresence } from "@/lib/client/stores";
-import type { AttachmentDTO, Paginated, PostDTO } from "@/types";
+import type { Paginated, PostDTO } from "@/types";
 import { FEED_KEY, hasPost, prependPost, removePost } from "./feed-cache";
 import { PostCard } from "./PostCard";
 import { PostComposer } from "./PostComposer";
@@ -41,7 +41,7 @@ export function FeedView() {
   const me = useCurrentUser();
   const queryClient = useQueryClient();
   const { socket, status } = useSocket();
-  const [viewer, setViewer] = useState<AttachmentDTO | null>(null);
+  const [viewer, setViewer] = useState<ViewerImage | null>(null);
   const sentinel = useRef<HTMLDivElement>(null);
 
   const feed = useInfiniteQuery({

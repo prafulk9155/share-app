@@ -5,11 +5,13 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { toast } from "sonner";
 import { useCurrentUser } from "@/components/providers/session-provider";
 import { api, errorMessage } from "@/lib/client/api";
-import { upsertMessage, updateMessages } from "@/lib/client/cache";
+import { findConversation, upsertConversation, upsertMessage, updateMessages } from "@/lib/client/cache";
 import { discardMessage, queueMessage, retryMessage, type StagedFile } from "@/lib/client/outbox";
 import { queryKeys } from "@/lib/client/query-keys";
 import { MESSAGES_PAGE_SIZE } from "@/lib/constants";
-import type { MessageDTO, Paginated } from "@/types";
+import { previewText, rememberPayload, sealForConversation } from "@/lib/e2ee/client";
+import type { ConversationDTO, MessageDTO, Paginated } from "@/types";
+import type { E2EEPayload } from "@/types/e2ee";
 import type { MessageDeletedEvent } from "@/types/socket";
 
 /**
@@ -41,17 +43,24 @@ export function useChat(conversationId: string) {
   }, [history.data]);
 
   const send = useCallback(
-    (input: { content: string; files: StagedFile[]; replyTo: MessageDTO | null }) =>
+    (input: { content: string; files: StagedFile[]; reply: { messageId: string; senderId: string; snippet: string } | null }) =>
       queueMessage(queryClient, { conversationId, senderId: me.id, ...input }),
     [conversationId, me.id, queryClient],
   );
 
+  // Edits are re-encrypted in the browser; the server only swaps envelopes.
   const editMutation = useMutation({
-    mutationFn: ({ id, content }: { id: string; content: string }) =>
-      api<{ message: MessageDTO }>(`/api/messages/${id}`, { method: "PATCH", body: { content } }).then((r) => r.message),
-    onMutate: ({ id, content }) => {
-      const now = new Date().toISOString();
-      updateMessages(queryClient, conversationId, (m) => (m.id === id ? { ...m, content, editedAt: now } : m));
+    mutationFn: async ({ id, text, reply }: { id: string; text: string; reply: E2EEPayload["reply"] }) => {
+      let conversation = findConversation(queryClient, conversationId);
+      if (!conversation) {
+        conversation = (await api<{ conversation: ConversationDTO }>(`/api/conversations/${conversationId}`)).conversation;
+        upsertConversation(queryClient, conversation);
+      }
+      const payload: E2EEPayload = { text: text.trim(), attachments: [], reply: reply ?? null };
+      const envelopes = await sealForConversation(conversation, me.id, payload, { text: previewText(payload) });
+      const { message } = await api<{ message: MessageDTO }>(`/api/messages/${id}`, { method: "PATCH", body: envelopes });
+      rememberPayload(message, payload);
+      return message;
     },
     onSuccess: (message) => upsertMessage(queryClient, message),
     onError: (err) => {
@@ -64,7 +73,7 @@ export function useChat(conversationId: string) {
     mutationFn: (id: string) => api<MessageDeletedEvent>(`/api/messages/${id}`, { method: "DELETE" }),
     onSuccess: ({ messageId, deletedAt }) =>
       updateMessages(queryClient, conversationId, (m) =>
-        m.id === messageId ? { ...m, deletedAt, content: "", attachments: [], replyTo: null } : m,
+        m.id === messageId ? { ...m, deletedAt, content: "", e2ee: null, attachments: [], replyTo: null } : m,
       ),
     onError: (err) => toast.error(errorMessage(err, "Couldn't delete message")),
   });

@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { olderThan, type Cursor } from "@/lib/cursor";
 import { MessageModel, type MessageDoc } from "@/models/Message";
+import type { E2EEEnvelope } from "@/types/e2ee";
 
 export type MessageRecord = MessageDoc;
 
@@ -84,10 +85,16 @@ export const messageRepository = {
       .exec();
   },
 
+  updateEncrypted(id: Types.ObjectId, e2ee: E2EEEnvelope, e2eePreview: E2EEEnvelope, editedAt: Date): Promise<MessageRecord | null> {
+    return MessageModel.findByIdAndUpdate(id, { $set: { e2ee, e2eePreview, editedAt } }, { returnDocument: "after" })
+      .lean<MessageRecord>()
+      .exec();
+  },
+
   softDelete(id: Types.ObjectId, deletedAt: Date): Promise<MessageRecord | null> {
     return MessageModel.findByIdAndUpdate(
       id,
-      { $set: { deletedAt, content: "", attachments: [], replyPreview: null } },
+      { $set: { deletedAt, content: "", e2ee: null, e2eePreview: null, attachments: [], replyPreview: null } },
       { returnDocument: "after" },
     )
       .lean<MessageRecord>()

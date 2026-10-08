@@ -1,23 +1,44 @@
 import { z } from "zod";
-import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_LENGTH } from "@/lib/constants";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/constants";
 import { clientIdSchema, objectIdSchema } from "./common";
 
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const keyIdSchema = z.string().length(22).regex(BASE64URL);
+
+/** Ciphertext envelope. `maxCt` bounds the payload size the server will store. */
+export const envelopeSchema = (maxCt: number) =>
+  z.object({
+    v: z.literal(1),
+    iv: z.string().length(16).regex(BASE64URL),
+    ct: z.string().min(22).max(maxCt).regex(BASE64URL),
+    sk: keyIdSchema,
+    rk: keyIdSchema,
+  });
+
+// Text (4000 chars, UTF-8 up to 4 bytes each) plus attachment metadata and keys.
+const bodyEnvelope = envelopeSchema(64_000);
+const previewEnvelope = envelopeSchema(2_000);
+
+/** Every new message is end-to-end encrypted; the server only sees ciphertext. */
 export const sendMessageSchema = z
   .object({
     conversationId: objectIdSchema,
     clientId: clientIdSchema,
-    content: z.string().max(MAX_MESSAGE_LENGTH, `Messages are limited to ${MAX_MESSAGE_LENGTH} characters`).default(""),
-    attachmentIds: z.array(objectIdSchema).max(MAX_ATTACHMENTS_PER_MESSAGE).default([]),
+    e2ee: bodyEnvelope,
+    e2eePreview: previewEnvelope,
+    /** Plain hint for listing (text / image / file); contents stay encrypted. */
+    kind: z.enum(["text", "image", "file"]).default("text"),
+    // Original files plus their encrypted thumbnails.
+    attachmentIds: z.array(objectIdSchema).max(MAX_ATTACHMENTS_PER_MESSAGE * 2).default([]),
     replyToId: objectIdSchema.optional(),
   })
-  .refine((v) => v.content.trim().length > 0 || v.attachmentIds.length > 0, "Message is empty");
+  .refine((v) => (v.kind === "text") === (v.attachmentIds.length === 0), "Message kind doesn't match its attachments")
+  .refine((v) => v.e2ee.sk === v.e2eePreview.sk && v.e2ee.rk === v.e2eePreview.rk, "Envelope keys don't match");
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
 export const editMessageSchema = z.object({
-  content: z
-    .string()
-    .max(MAX_MESSAGE_LENGTH)
-    .refine((v) => v.trim().length > 0, "Message is empty"),
+  e2ee: bodyEnvelope,
+  e2eePreview: previewEnvelope,
 });
 
 export const markDeliveredSchema = z.object({

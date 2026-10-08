@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, CheckCheck, Loader2 } from "lucide-react";
 import { UserAvatar } from "@/components/chat/UserAvatar";
+import { useCurrentUser } from "@/components/providers/session-provider";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { usePreviewText } from "@/hooks/useE2EE";
 import { api } from "@/lib/client/api";
 import { queryKeys } from "@/lib/client/query-keys";
 import { formatRelative } from "@/lib/format";
@@ -13,6 +15,17 @@ import { cn } from "@/lib/utils";
 import type { NotificationDTO, Paginated } from "@/types";
 
 type NotificationsResponse = Paginated<NotificationDTO> & { unreadCount: number };
+
+function NotificationPreview({ notification }: { notification: NotificationDTO }) {
+  const me = useCurrentUser();
+  const text = usePreviewText(
+    notification.e2ee,
+    { conversationId: notification.conversationId, senderId: notification.actor.id },
+    { meId: me.id, peerId: notification.actor.id },
+    notification.preview,
+  );
+  return <span className="block truncate text-sm text-muted-foreground">{text}</span>;
+}
 
 export function NotificationBell() {
   const router = useRouter();
@@ -86,7 +99,7 @@ export function NotificationBell() {
                             : "sent you a message"}
                     </span>
                   </span>
-                  {n.type === "message" && <span className="block truncate text-sm text-muted-foreground">{n.preview}</span>}
+                  {n.type === "message" && <NotificationPreview notification={n} />}
                   <span className="text-xs text-muted-foreground">{formatRelative(n.updatedAt)}</span>
                 </span>
                 {!n.read && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />}

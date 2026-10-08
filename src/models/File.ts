@@ -20,6 +20,8 @@ export interface FileRecordDoc {
   width?: number | null;
   height?: number | null;
   status: "pending" | "attached";
+  /** Encrypted in the browser: the server only ever holds ciphertext. */
+  encrypted: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +41,7 @@ const FileSchema = new Schema<FileRecordDoc>(
     width: { type: Number, default: null },
     height: { type: Number, default: null },
     status: { type: String, enum: ["pending", "attached"], default: "pending" },
+    encrypted: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

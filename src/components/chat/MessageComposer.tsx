@@ -12,7 +12,7 @@ import { ACCEPTED_EXTENSIONS } from "@/lib/files/accepted";
 import { MAX_MESSAGE_LENGTH } from "@/lib/constants";
 import { formatBytes, middleTruncate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { ConversationDTO, MessageDTO } from "@/types";
+import type { ConversationDTO } from "@/types";
 import { EmojiPicker } from "./EmojiPicker";
 import { FileTypeIcon } from "./FileMessage";
 
@@ -99,6 +99,10 @@ export function RestrictedComposer({ conversation, onUnblock }: { conversation: 
           </button>{" "}
           to send messages.
         </span>
+      ) : conversation.restriction === "encryption_pending" ? (
+        <span>
+          Messages are end-to-end encrypted. You can chat once @{conversation.participant.username} turns on encryption — they&apos;ll be asked the next time they open Pulse.
+        </span>
       ) : conversation.restriction === "restricted" ? (
         <span>@{conversation.participant.username} only accepts messages from people they&apos;ve chatted with.</span>
       ) : (
@@ -124,8 +128,10 @@ export function MessageComposer({
 }: {
   ref?: React.Ref<ComposerHandle>;
   conversation: ConversationDTO;
-  replyTo: MessageDTO | null;
-  editing: MessageDTO | null;
+  /** Decrypted snippet of the message being replied to. */
+  replyTo: { text: string } | null;
+  /** The message being edited, with its decrypted text. */
+  editing: { id: string; text: string } | null;
   staged: StagedFile[];
   replyAuthor: string;
   onCancelReply: () => void;
@@ -133,11 +139,11 @@ export function MessageComposer({
   onAddFiles: (files: File[]) => void;
   onRemoveFile: (id: string) => void;
   onSend: (content: string) => void;
-  onSubmitEdit: (message: MessageDTO, content: string) => void;
+  onSubmitEdit: (content: string) => void;
 }) {
   const conversationId = conversation.id;
   // The parent remounts the composer when entering/leaving edit mode.
-  const [text, setText] = useState(() => (editing ? editing.content : readDraft(conversationId)));
+  const [text, setText] = useState(() => (editing ? editing.text : readDraft(conversationId)));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coarsePointer = useMediaQuery("(pointer: coarse)");
@@ -182,13 +188,13 @@ export function MessageComposer({
 
   const trimmed = text.trim();
   const tooLong = text.length > MAX_MESSAGE_LENGTH;
-  const canSend = !tooLong && (editing ? trimmed.length > 0 && trimmed !== editing.content : trimmed.length > 0 || staged.length > 0);
+  const canSend = !tooLong && (editing ? trimmed.length > 0 && trimmed !== editing.text : trimmed.length > 0 || staged.length > 0);
 
   const submit = () => {
     if (!canSend) return;
     stopTyping();
     if (editing) {
-      onSubmitEdit(editing, trimmed);
+      onSubmitEdit(trimmed);
       return;
     }
     onSend(text);
@@ -217,12 +223,12 @@ export function MessageComposer({
   return (
     <div className="border-t border-border bg-panel pb-[env(safe-area-inset-bottom)]">
       {editing ? (
-        <ContextBar icon={Pencil} title="Editing message" text={editing.content} onCancel={onCancelEdit} />
+        <ContextBar icon={Pencil} title="Editing message" text={editing.text} onCancel={onCancelEdit} />
       ) : replyTo ? (
         <ContextBar
           icon={Reply}
           title={`Replying to ${replyAuthor}`}
-          text={replyTo.content || (replyTo.attachments.length ? "📎 Attachment" : "")}
+          text={replyTo.text}
           onCancel={onCancelReply}
         />
       ) : null}

@@ -4,7 +4,7 @@ import type { PrivacySettings } from "@/types";
 
 export type UserRecord = Omit<
   UserDoc,
-  "passwordHash" | "failedLoginAttempts" | "lockUntil" | "passwordReset" | "passwordChangedAt" | "emailVerification"
+  "passwordHash" | "failedLoginAttempts" | "lockUntil" | "passwordReset" | "passwordChangedAt" | "emailVerification" | "e2eeWrappedKeys"
 >;
 export type UserWithSecrets = UserDoc;
 

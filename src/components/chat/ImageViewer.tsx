@@ -5,7 +5,31 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { ChevronLeft, ChevronRight, Download, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AttachmentDTO } from "@/types";
+
+/** An image the viewer can show: a direct URL, or one resolved on demand (encrypted files). */
+export interface ViewerImage {
+  key: string;
+  name: string;
+  size: number;
+  url: string | null;
+  thumbnailUrl: string | null;
+  resolveUrl?: () => Promise<string>;
+  resolveThumbnail?: () => Promise<string>;
+}
+
+/** Resolves a lazily decrypted URL; plain URLs pass straight through. */
+function useResolved(url: string | null, resolve?: () => Promise<string>): string | null {
+  const [resolved, setResolved] = useState<string | null>(null);
+  useEffect(() => {
+    if (!resolve) return;
+    let cancelled = false;
+    resolve().then((u) => !cancelled && setResolved(u), () => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [resolve]);
+  return resolve ? resolved : url;
+}
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
@@ -19,7 +43,7 @@ function ViewerStage({
   position,
   onStep,
 }: {
-  image: AttachmentDTO;
+  image: ViewerImage;
   count: number;
   position: number;
   onStep: (step: number) => void;
@@ -29,6 +53,10 @@ function ViewerStage({
   const [loaded, setLoaded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const src = useResolved(image.url, image.resolveUrl);
+  const thumbSrc = useResolved(image.thumbnailUrl, image.resolveThumbnail);
+  // Decrypted object URLs download directly; server URLs ask for an attachment response.
+  const downloadHref = src ? (src.startsWith("blob:") ? src : `${src}?download=1`) : undefined;
 
   const reset = useCallback(() => {
     setZoom(1);
@@ -59,7 +87,7 @@ function ViewerStage({
     <>
       <div className="flex items-center justify-between gap-2 p-2 text-white sm:p-3">
         <div className="min-w-0 px-2">
-          <DialogPrimitive.Title className="truncate text-sm font-medium">{image.originalName}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="truncate text-sm font-medium">{image.name}</DialogPrimitive.Title>
           <p className="text-xs text-white/60">
             {formatBytes(image.size)}
             {count > 1 && ` · ${position + 1} of ${count}`}
@@ -76,7 +104,7 @@ function ViewerStage({
           <button type="button" className={cn(toolButton, "hidden sm:flex")} onClick={reset} aria-label="Reset zoom">
             <RotateCcw className="size-5" />
           </button>
-          <a href={`${image.url}?download=1`} download={image.originalName} className={toolButton} aria-label="Download">
+          <a href={downloadHref} download={image.name} className={toolButton} aria-label="Download" aria-disabled={!downloadHref}>
             <Download className="size-5" />
           </a>
           <DialogPrimitive.Close className={toolButton} aria-label="Close">
@@ -109,15 +137,18 @@ function ViewerStage({
           setDragging(false);
         }}
       >
-        {!loaded && (
-          // Low-res thumbnail while the original loads.
+        {!loaded && (thumbSrc ?? src) && (
+          // Low-res thumbnail while the original loads (or decrypts).
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={image.thumbnailUrl ?? image.url} alt="" aria-hidden className="absolute max-h-full max-w-full object-contain opacity-60 blur-sm" />
+          <img src={(thumbSrc ?? src)!} alt="" aria-hidden className="absolute max-h-full max-w-full object-contain opacity-60 blur-sm" />
+        )}
+        {!src && (
+          <span className="absolute bottom-6 rounded-full bg-black/50 px-3 py-1 text-xs text-white/80">Decrypting…</span>
         )}
         {/* eslint-disable-next-line @next/next/no-img-element -- authenticated signed URL */}
-        <img
-          src={image.url}
-          alt={image.originalName}
+        {src && <img
+          src={src}
+          alt={image.name}
           draggable={false}
           onLoad={() => setLoaded(true)}
           className={cn(
@@ -129,7 +160,7 @@ function ViewerStage({
             transform: `scale(${zoom}) translate(${offset.x}px, ${offset.y}px)`,
             transition: dragging ? "none" : "transform 150ms ease-out",
           }}
-        />
+        />}
         {count > 1 && (
           <>
             <button type="button" onClick={() => onStep(-1)} className={cn(toolButton, "absolute left-2 bg-black/40")} aria-label="Previous image">
@@ -152,7 +183,7 @@ export function ImageViewer({
   onIndexChange,
   onClose,
 }: {
-  images: AttachmentDTO[];
+  images: ViewerImage[];
   index: number | null;
   onIndexChange: (index: number) => void;
   onClose: () => void;
@@ -174,7 +205,7 @@ export function ImageViewer({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/90" />
         <DialogPrimitive.Content className="fixed inset-0 z-50 flex flex-col outline-none" aria-describedby={undefined}>
-          {image && <ViewerStage key={image.fileId} image={image} count={images.length} position={position} onStep={step} />}
+          {image && <ViewerStage key={image.key} image={image} count={images.length} position={position} onStep={step} />}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

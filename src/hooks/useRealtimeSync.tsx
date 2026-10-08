@@ -10,6 +10,8 @@ import { UNAUTHORIZED_EVENT } from "@/lib/client/api";
 import { isViewing, markConversationRead } from "@/lib/client/active-conversation";
 import { findConversation, maxStatus, patchConversation, updateMessages, upsertConversation, upsertMessage } from "@/lib/client/cache";
 import { showDesktopNotification } from "@/lib/client/notify";
+import { clearE2EECaches, openPreview } from "@/lib/e2ee/client";
+import { e2eeStore, forgetDevice, initE2EE } from "@/lib/e2ee/keystore";
 import { queryKeys } from "@/lib/client/query-keys";
 import { seedPresence, setPresence, setTyping } from "@/lib/client/stores";
 import type { ServerToClientEvents } from "@/types/socket";
@@ -105,17 +107,26 @@ export function useRealtimeSync() {
       "user:online": ({ userId, status, lastSeenAt }) => setPresence(userId, { status, lastSeenAt }),
       "user:offline": ({ userId, lastSeenAt }) => setPresence(userId, { status: "offline", lastSeenAt }),
 
-      "notification:new": ({ notification }) => {
+      "notification:new": async ({ notification }) => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         if (isViewing(notification.conversationId)) return;
         const open = () => router.push(`/chat/${notification.conversationId}`);
         const name = notification.actor.name;
+        let preview = notification.preview;
+        if (notification.type === "message" && notification.e2ee) {
+          // Decrypted here, on the device; the server only sent ciphertext.
+          preview = await openPreview(
+            notification.e2ee,
+            { conversationId: notification.conversationId, senderId: notification.actor.id },
+            { meId: me.id, peerId: notification.actor.id },
+          ).catch(() => notification.preview);
+        }
         const body =
           notification.type === "request"
             ? "Wants to chat with you"
             : notification.type === "request_accepted"
               ? "Accepted your chat request"
-              : notification.preview || "Sent you a message";
+              : preview || "Sent you a message";
         toast.custom(
           (id) => (
             <button
@@ -148,13 +159,21 @@ export function useRealtimeSync() {
       },
 
       "user:updated": ({ user }) => {
+        const previous = queryClient.getQueryData<typeof user>(queryKeys.me);
         queryClient.setQueryData(queryKeys.me, user);
-        if (user.emailVerified) toast.success("Email verified — you can post on the Feed now");
+        if (user.emailVerified && !previous?.emailVerified) toast.success("Email verified — you can post on the Feed now");
+        // Keys were set up or reset on another device: reload them here.
+        const state = e2eeStore.get();
+        const knownKeyId = state.status === "locked" || state.status === "unlocked" ? state.keys.keyId : null;
+        if ((user.e2ee?.keyId ?? null) !== knownKeyId && state.status !== "loading") {
+          clearE2EECaches();
+          void initE2EE(user.id);
+        }
       },
 
       "session:revoked": () => {
         toast.error("You were signed out of this session.");
-        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+        void forgetDevice().finally(() => window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)));
       },
     };
 

@@ -5,6 +5,7 @@ import type {
   NotificationDTO,
   PresenceStatus,
 } from "./index";
+import type { E2EEEnvelope } from "./e2ee";
 
 /** Event names, shared by the Socket.IO server and client. */
 export const SocketEvents = {
@@ -72,10 +73,13 @@ export interface MessageDeletedEvent {
   deletedAt: string;
 }
 
+/** Every message is end-to-end encrypted: the server only receives envelopes. */
 export interface SendMessagePayload {
   conversationId: string;
   clientId: string;
-  content: string;
+  e2ee: E2EEEnvelope;
+  e2eePreview: E2EEEnvelope;
+  kind: "text" | "image" | "file";
   attachmentIds?: string[];
   replyToId?: string;
 }

@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { olderThan, type Cursor } from "@/lib/cursor";
 import { isDuplicateKeyError } from "@/lib/errors";
 import { NotificationModel, type NotificationDoc, type NotificationType } from "@/models/Notification";
+import type { E2EEEnvelope } from "@/types/e2ee";
 
 const oid = (id: string | Types.ObjectId) => (typeof id === "string" ? new Types.ObjectId(id) : id);
 
@@ -16,12 +17,13 @@ export const notificationRepository = {
     conversationId: Types.ObjectId;
     messageId: Types.ObjectId;
     preview: string;
+    e2ee?: E2EEEnvelope | null;
   }): Promise<NotificationDoc | null> {
     const run = () =>
       NotificationModel.findOneAndUpdate(
         { recipientId: data.recipientId, conversationId: data.conversationId, type: "message", read: false },
         {
-          $set: { actorId: data.actorId, messageId: data.messageId, preview: data.preview },
+          $set: { actorId: data.actorId, messageId: data.messageId, preview: data.preview, e2ee: data.e2ee ?? null },
           $inc: { count: 1 },
           $setOnInsert: {
             recipientId: data.recipientId,

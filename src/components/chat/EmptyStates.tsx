@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { AtSign, MessageCircle, SearchX } from "lucide-react";
+import { AtSign, Lock, MessageCircle, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -95,6 +95,9 @@ export function SayHello({ name, onWave, disabled }: { name: string; onWave: () 
       <p className="text-lg font-semibold">Say hello 👋</p>
       <p className="mt-1 max-w-xs text-sm text-muted-foreground">
         {disabled ? `You can message ${name} once the chat request is accepted.` : `This is the beginning of your conversation with ${name}. Tap the wave to say hi.`}
+      </p>
+      <p className="mt-4 flex max-w-xs items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+        <Lock className="size-3" /> Messages and files are end-to-end encrypted
       </p>
     </div>
   );

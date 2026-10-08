@@ -13,9 +13,9 @@ import { conversationRepository, type ConversationRecord } from "@/repositories/
 import { messageRepository } from "@/repositories/message.repository";
 import { notificationRepository } from "@/repositories/notification.repository";
 import { userRepository, type UserRecord } from "@/repositories/user.repository";
-import type { ConversationDTO, MediaItemDTO, Paginated } from "@/types";
+import type { ConversationDTO, MessageDTO, Paginated } from "@/types";
 import { presenceService } from "./presence.service";
-import { toAttachmentDTO, toChatRequestDTO, toConversationDTO, toNotificationDTO, toPublicUser } from "./serializers";
+import { toChatRequestDTO, toConversationDTO, toMessageDTO, toNotificationDTO, toPublicUser } from "./serializers";
 
 export function otherParticipantId(conversation: Pick<ConversationRecord, "participants">, userId: string): string {
   const other = conversation.participants.find((p) => p.toString() !== userId);
@@ -250,31 +250,25 @@ export const conversationService = {
     );
   },
 
+  /**
+   * Messages with attachments, newest first. Attachment names, types and keys
+   * are inside each message's encrypted payload, so the client extracts them.
+   */
   async listMedia(
     viewerId: string,
     conversationId: string,
     kind: "image" | "file",
     rawCursor?: string | null,
     limit = 30,
-  ): Promise<Paginated<MediaItemDTO>> {
+  ): Promise<Paginated<MessageDTO>> {
     const conversation = await this.requireParticipant(conversationId, viewerId);
     const cursor = decodeCursor(rawCursor);
     // Mixed messages are typed "file", so images can live in either type.
     const records = await messageRepository.listMedia(conversation._id, kind === "image" ? ["image", "file"] : ["file"], cursor, limit + 1);
     const page = records.slice(0, limit);
-    const items = page.flatMap((message) =>
-      message.attachments
-        .filter((a) => a.kind === kind)
-        .map((a) => ({
-          ...toAttachmentDTO(a),
-          messageId: message._id.toString(),
-          senderId: message.senderId.toString(),
-          createdAt: new Date(message.createdAt).toISOString(),
-        })),
-    );
     const last = page.at(-1);
     return {
-      items,
+      items: page.map(toMessageDTO),
       nextCursor: records.length > limit && last ? encodeCursor(new Date(last.createdAt), last._id) : null,
     };
   },

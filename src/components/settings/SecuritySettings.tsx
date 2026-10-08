@@ -16,6 +16,7 @@ import { queryKeys } from "@/lib/client/query-keys";
 import { formatRelative } from "@/lib/format";
 import { passwordSchema } from "@/lib/validation/auth";
 import type { SessionDTO } from "@/types";
+import { EncryptionSettings } from "./EncryptionSettings";
 import { SettingsCard } from "./SettingsNav";
 
 const changeSchema = z
@@ -166,6 +167,9 @@ function Sessions() {
 export function SecuritySettings() {
   return (
     <div className="space-y-6">
+      <SettingsCard title="End-to-end encryption">
+        <EncryptionSettings />
+      </SettingsCard>
       <SettingsCard title="Change password">
         <ChangePassword />
       </SettingsCard>

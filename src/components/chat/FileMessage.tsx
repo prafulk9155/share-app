@@ -1,11 +1,14 @@
 "use client";
 
-import { Download, File, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, Presentation } from "lucide-react";
+import { useState } from "react";
+import { Download, File, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, Loader2, Presentation } from "lucide-react";
+import { toast } from "sonner";
+import type { RenderAttachment } from "@/hooks/useE2EE";
 import { useStore } from "@/lib/client/store";
 import { uploadStore } from "@/lib/client/stores";
 import { formatBytes, middleTruncate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AttachmentDTO } from "@/types";
+import { downloadEncryptedFile } from "@/lib/e2ee/client";
 
 /** Icon for a file, chosen from its type and extension. */
 export function FileTypeIcon({ mimeType, name, className }: { mimeType: string; name: string; className?: string }) {
@@ -19,6 +22,36 @@ export function FileTypeIcon({ mimeType, name, className }: { mimeType: string; 
   return <File className={className} />;
 }
 
+/** Download control: encrypted files are fetched and decrypted in the browser first. */
+export function DownloadButton({ file, className }: { file: RenderAttachment; className?: string }) {
+  const [busy, setBusy] = useState(false);
+  const label = `Download ${file.name}`;
+  if (!file.enc) {
+    return (
+      <a href={`${file.url}?download=1`} download={file.name} aria-label={label} className={className}>
+        <Download className="size-4" />
+      </a>
+    );
+  }
+  const enc = file.enc;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={busy}
+      className={className}
+      onClick={() => {
+        setBusy(true);
+        downloadEncryptedFile({ fileId: enc.fileId, key: enc.key, iv: enc.iv, name: file.name, mime: file.mime, size: file.size, kind: file.kind })
+          .catch(() => toast.error("Couldn't decrypt this file"))
+          .finally(() => setBusy(false));
+      }}
+    >
+      {busy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+    </button>
+  );
+}
+
 /** Document card: name, size, type and a download button. */
 export function FileMessage({
   file,
@@ -26,13 +59,13 @@ export function FileMessage({
   pending,
   mine,
 }: {
-  file: AttachmentDTO;
+  file: RenderAttachment;
   clientId: string | null;
   pending: boolean;
   mine: boolean;
 }) {
-  const progress = useStore(uploadStore, (s) => (clientId && pending ? (s[clientId]?.files[file.fileId.replace(/^local:/, "")] ?? 0) : null));
-  const ext = file.originalName.includes(".") ? file.originalName.split(".").pop()!.toUpperCase() : "FILE";
+  const progress = useStore(uploadStore, (s) => (clientId && pending ? (s[clientId]?.files[file.id.replace(/^local:/, "")] ?? 0) : null));
+  const ext = file.name.includes(".") ? file.name.split(".").pop()!.toUpperCase() : "FILE";
 
   return (
     <div
@@ -47,11 +80,11 @@ export function FileMessage({
           mine ? "bg-white/15 text-bubble-mine-foreground" : "bg-primary-soft text-primary",
         )}
       >
-        <FileTypeIcon mimeType={file.mimeType} name={file.originalName} className="size-5" />
+        <FileTypeIcon mimeType={file.mime} name={file.name} className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium" title={file.originalName}>
-          {middleTruncate(file.originalName, 34)}
+        <span className="block truncate text-sm font-medium" title={file.name}>
+          {middleTruncate(file.name, 34)}
         </span>
         {progress !== null ? (
           <span className="mt-1 block">
@@ -67,17 +100,13 @@ export function FileMessage({
         )}
       </span>
       {progress === null && (
-        <a
-          href={`${file.url}?download=1`}
-          download={file.originalName}
-          aria-label={`Download ${file.originalName}`}
+        <DownloadButton
+          file={file}
           className={cn(
             "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors",
             mine ? "hover:bg-white/15" : "text-muted-foreground hover:bg-accent hover:text-foreground",
           )}
-        >
-          <Download className="size-4" />
-        </a>
+        />
       )}
     </div>
   );

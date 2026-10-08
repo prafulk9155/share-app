@@ -1,14 +1,16 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Ban, Copy, MoreHorizontal, Pencil, Reply, RotateCw, Trash2 } from "lucide-react";
+import { Ban, Copy, Lock, MoreHorizontal, Pencil, Reply, RotateCw, Trash2 } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatTime, isEmojiOnly } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AttachmentDTO, MessageDTO } from "@/types";
+import { useMessagePayload, type RenderPayload } from "@/hooks/useE2EE";
+import type { MessageDTO } from "@/types";
 import { FileMessage } from "./FileMessage";
-import { ImageMessage } from "./ImageMessage";
+import { ImageMessage, toViewerImages } from "./ImageMessage";
+import type { ViewerImage } from "./ImageViewer";
 import { MessageStatusIcon } from "./MessageStatusIcon";
 
 const URL_PATTERN = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
@@ -32,13 +34,13 @@ export function Linkified({ text }: { text: string }) {
 }
 
 export interface MessageActions {
-  onReply: (message: MessageDTO) => void;
-  onEdit: (message: MessageDTO) => void;
+  onReply: (message: MessageDTO, payload: RenderPayload) => void;
+  onEdit: (message: MessageDTO, payload: RenderPayload) => void;
   onDelete: (message: MessageDTO) => void;
-  onCopy: (message: MessageDTO) => void;
+  onCopy: (text: string) => void;
   onRetry: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
-  onOpenImages: (images: AttachmentDTO[], index: number) => void;
+  onOpenImages: (images: ViewerImage[], index: number) => void;
   onJumpTo: (messageId: string) => void;
 }
 
@@ -54,24 +56,28 @@ interface MessageBubbleProps extends MessageActions {
 export const MessageBubble = memo(function MessageBubble(props: MessageBubbleProps) {
   const { message, mine, groupedWithPrev, groupedWithNext, canWrite, replyAuthorName } = props;
   const [menuOpen, setMenuOpen] = useState(false);
+  const decrypted = useMessagePayload(message);
+  const payload = decrypted.payload;
   const local = message.id.startsWith("local:");
   const deleted = Boolean(message.deletedAt);
   const pending = message.status === "pending";
   const failed = message.status === "failed";
-  const images = message.attachments.filter((a) => a.kind === "image");
-  const files = message.attachments.filter((a) => a.kind === "file");
-  const emojiOnly = !deleted && message.attachments.length === 0 && isEmojiOnly(message.content);
+  const text = payload?.text ?? "";
+  const attachments = payload?.attachments ?? [];
+  const images = attachments.filter((a) => a.kind === "image");
+  const files = attachments.filter((a) => a.kind === "file");
+  const emojiOnly = !deleted && Boolean(payload) && attachments.length === 0 && isEmojiOnly(text);
 
-  const canReply = canWrite && !deleted && !local;
-  const canCopy = !deleted && message.content.length > 0;
+  const canReply = canWrite && !deleted && !local && Boolean(payload);
+  const canCopy = !deleted && text.length > 0;
   // The edit window is checked when the action runs (and enforced server-side).
-  const canEdit = mine && canWrite && !deleted && !local && message.type === "text";
+  const canEdit = mine && canWrite && !deleted && !local && message.type === "text" && Boolean(payload);
   const canDelete = mine && !deleted && !local;
 
   const items = [
-    canReply && { key: "reply", label: "Reply", icon: Reply, run: () => props.onReply(message) },
-    canCopy && { key: "copy", label: "Copy", icon: Copy, run: () => props.onCopy(message) },
-    canEdit && { key: "edit", label: "Edit", icon: Pencil, run: () => props.onEdit(message) },
+    canReply && { key: "reply", label: "Reply", icon: Reply, run: () => props.onReply(message, payload!) },
+    canCopy && { key: "copy", label: "Copy", icon: Copy, run: () => props.onCopy(text) },
+    canEdit && { key: "edit", label: "Edit", icon: Pencil, run: () => props.onEdit(message, payload!) },
     failed && message.clientId && { key: "retry", label: "Retry", icon: RotateCw, run: () => props.onRetry(message.clientId!) },
     canDelete && { key: "delete", label: "Delete", icon: Trash2, destructive: true, run: () => props.onDelete(message) },
     failed && message.clientId && { key: "discard", label: "Remove", icon: Trash2, destructive: true, run: () => props.onDiscard(message.clientId!) },
@@ -111,20 +117,26 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
             <Ban className="size-3.5" /> This message was deleted
             {footer}
           </span>
+        ) : !payload ? (
+          <span className={cn("flex items-center gap-1.5 text-sm italic", mine ? "opacity-80" : "text-muted-foreground")}>
+            <Lock className="size-3.5" />
+            {decrypted.status === "error" ? decrypted.error : "Decrypting…"}
+            {footer}
+          </span>
         ) : (
           <>
-            {message.replyTo && (
+            {payload.reply && (
               <button
                 type="button"
-                onClick={() => !message.replyTo!.deleted && props.onJumpTo(message.replyTo!.messageId)}
+                onClick={() => !payload.reply!.deleted && props.onJumpTo(payload.reply!.messageId)}
                 className={cn(
                   "mb-1.5 block w-full rounded-lg border-l-[3px] px-2.5 py-1.5 text-left text-xs",
                   mine ? "border-white/70 bg-white/12" : "border-primary bg-background/60",
                   (images.length > 0 || files.length > 0) && "mt-0.5",
                 )}
               >
-                <span className="block font-semibold">{replyAuthorName(message.replyTo.senderId)}</span>
-                <span className="line-clamp-2 opacity-85">{message.replyTo.deleted ? "Message deleted" : message.replyTo.content || "Attachment"}</span>
+                <span className="block font-semibold">{replyAuthorName(payload.reply.senderId)}</span>
+                <span className="line-clamp-2 opacity-85">{payload.reply.deleted ? "Message deleted" : payload.reply.snippet || "Attachment"}</span>
               </button>
             )}
             {images.length > 0 && (
@@ -132,20 +144,20 @@ export const MessageBubble = memo(function MessageBubble(props: MessageBubblePro
                 images={images}
                 clientId={message.clientId}
                 pending={pending || failed}
-                onOpen={(index) => props.onOpenImages(images, index)}
+                onOpen={(index) => props.onOpenImages(toViewerImages(images), index)}
               />
             )}
             {files.length > 0 && (
               <div className={cn("flex flex-col gap-1.5", images.length > 0 && "mt-1.5")}>
                 {files.map((file) => (
-                  <FileMessage key={file.fileId} file={file} clientId={message.clientId} pending={pending || failed} mine={mine} />
+                  <FileMessage key={file.id} file={file} clientId={message.clientId} pending={pending || failed} mine={mine} />
                 ))}
               </div>
             )}
-            {message.content ? (
-              <div className={cn("flex flex-wrap items-end", message.attachments.length > 0 && "px-1.5 pt-1.5 pb-0.5")}>
+            {text ? (
+              <div className={cn("flex flex-wrap items-end", attachments.length > 0 && "px-1.5 pt-1.5 pb-0.5")}>
                 <p className={cn("min-w-0 text-[15px] leading-relaxed break-words whitespace-pre-wrap", emojiOnly && "text-4xl leading-tight")}>
-                  <Linkified text={message.content} />
+                  <Linkified text={text} />
                 </p>
                 {footer}
               </div>
