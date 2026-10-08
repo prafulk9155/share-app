@@ -90,20 +90,46 @@ Every variable is documented in [`.env.example`](.env.example). Never commit rea
 
 ## Deployment
 
-Pulse needs a **long-running Node.js process**, because the Socket.IO server keeps WebSocket connections open. Deploy it anywhere that runs `npm start`: Render, Railway, Fly.io, a VM, or Docker.
+Pulse needs a **long-running Node.js process**, because the Socket.IO server keeps WebSocket connections open.
+
+### Render (blueprint)
+
+The repository includes [`render.yaml`](render.yaml).
+
+1. **MongoDB Atlas**
+   - Create a free cluster and a database user.
+   - Under *Network Access*, allow `0.0.0.0/0` (Render's free instances have no fixed IP).
+   - Copy the connection string.
+2. **Cloudflare R2**
+   - Create an API token scoped to your bucket with *Object Read & Write*.
+   - Keep the bucket private.
+3. **Deploy**
+   - In Render, choose **New → Blueprint** and select this repository.
+   - When prompted, fill in `MONGODB_URI` and the `R2_*` values. `AUTH_SECRET` is generated automatically.
+4. **Email** (needed for verification and password-reset emails)
+   - Set `MAIL_PROVIDER=smtp`, `SMTP_URL` and `MAIL_FROM` (for example Brevo, Resend or Mailgun SMTP).
+   - Until then, no emails are sent in production, so nobody can verify an email or post.
+5. **Check:** open `https://<your-service>.onrender.com/api/health`, which should report `"status":"ok"`.
+
+The free plan sleeps after inactivity. The first request then takes about a minute, and open chats reconnect automatically.
+
+### Any other Node host (Railway, Fly.io, a VM)
 
 ```bash
 npm ci
 npm run build
-NODE_ENV=production npm start
+npm start
 ```
+
+Don't set `NODE_ENV=production` during install or build, because the build needs dev dependencies; `npm start` runs in production mode on its own. Behind a reverse proxy, set `TRUST_PROXY=true`.
 
 Production checklist:
 
 - MongoDB Atlas (or another reachable MongoDB) set in `MONGODB_URI`
 - `STORAGE_PROVIDER=r2` with the R2 credentials, and the bucket left private
 - `MAIL_PROVIDER=smtp` with `SMTP_URL`, so verification and reset emails are delivered
-- `NEXT_PUBLIC_APP_URL` set to your public HTTPS URL
+- `NEXT_PUBLIC_APP_URL` set to your public HTTPS URL (on Render it defaults to the service URL)
+- `TRUST_PROXY=true` behind a proxy or load balancer
 - When running more than one instance: `REDIS_URL`, plus sticky sessions on the load balancer (only needed if WebSocket upgrades can fail over to HTTP long-polling)
 - Health check: `GET /api/health`
 

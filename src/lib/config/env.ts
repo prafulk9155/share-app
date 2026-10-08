@@ -28,7 +28,11 @@ const optionalString = z
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
-  NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),
+  // Falls back to the URL Render assigns the service, then to localhost.
+  NEXT_PUBLIC_APP_URL: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.url().default(process.env.RENDER_EXTERNAL_URL || "http://localhost:3000"),
+  ),
   NEXT_PUBLIC_SOCKET_URL: optionalString,
   TRUST_PROXY: bool(false),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),

@@ -1,0 +1,51 @@
+# Render Blueprint — deploys Pulse as one Node web service (Next.js + Socket.IO).
+# Dashboard → New → Blueprint → pick this repository. Values marked `sync: false`
+# are asked for during setup; secrets never live in this file.
+services:
+  - type: web
+    name: pulse
+    runtime: node
+    plan: free # WebSockets work on every plan; the free plan sleeps when idle
+    region: singapore
+    branch: main
+    autoDeploy: true
+    # Dev dependencies are needed for the build, so NODE_ENV must not be
+    # "production" at build time (the server switches to production itself).
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Behind Render's proxy: read the client IP from X-Forwarded-For (rate limits).
+      - key: TRUST_PROXY
+        value: "true"
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: MONGODB_URI # MongoDB Atlas connection string
+        sync: false
+      - key: DATABASE_NAME
+        value: pulse
+      # Optional: set to your custom domain. Defaults to the onrender.com URL.
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: STORAGE_PROVIDER
+        value: r2
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      # Email (verification + password reset). Switch to "smtp" and set SMTP_URL,
+      # e.g. smtps://user:pass@smtp-relay.brevo.com:465 — "console" sends nothing in production.
+      - key: MAIL_PROVIDER
+        value: console
+      - key: SMTP_URL
+        sync: false
+      - key: MAIL_FROM
+        value: "Pulse <no-reply@example.com>"
+      - key: LOG_LEVEL
+        value: info
