@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, ShieldOff } from "lucide-react";
+import { Globe, Loader2, Lock, LockOpen, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/chat/UserAvatar";
 import { useCurrentUser } from "@/components/providers/session-provider";
@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { api, errorMessage } from "@/lib/client/api";
 import { queryKeys } from "@/lib/client/query-keys";
 import { formatRelative } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { BlockedUserDTO, CurrentUser, PrivacySettings as Privacy } from "@/types";
 import { SettingRow, SettingsCard } from "./SettingsNav";
 
@@ -66,6 +67,8 @@ function BlockedUsers() {
 export function PrivacySettings() {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
+  const isLocked = Boolean(user.privacy.profileLocked ?? !user.privacy.discoverable);
+
   const update = useMutation({
     mutationFn: (patch: Partial<Privacy>) => api<{ user: CurrentUser }>("/api/users/me/privacy", { method: "PATCH", body: patch }),
     onMutate: (patch) => {
@@ -75,7 +78,11 @@ export function PrivacySettings() {
     },
     onSuccess: ({ user: updated }) => {
       queryClient.setQueryData(queryKeys.me, updated);
-      toast.success("Privacy settings saved");
+      toast.success(
+        updated.privacy.profileLocked
+          ? "Profile locked: new users cannot search for or find you"
+          : "Profile unlocked: your profile is now globally accessible",
+      );
     },
     onError: (err, _patch, context) => {
       if (context?.previous) queryClient.setQueryData(queryKeys.me, context.previous);
@@ -85,13 +92,78 @@ export function PrivacySettings() {
 
   return (
     <div className="space-y-6">
-      <SettingsCard title="Who can reach you">
-        <SettingRow title="Let people find me by username" description="When off, you won't appear in search. People you've already chatted with can still reach you.">
-          <Switch checked={user.privacy.discoverable} onCheckedChange={(v) => update.mutate({ discoverable: v })} aria-label="Discoverable by username" />
+      <SettingsCard title="Profile Visibility">
+        <SettingRow
+          title="Lock Profile"
+          description={
+            isLocked
+              ? "Your profile is locked. No new user can search for or find you. Only people you've already chatted with can still reach you."
+              : "Your profile is unlocked and globally accessible. New users can search for you by username."
+          }
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                isLocked ? "bg-amber-500/15 text-amber-500" : "bg-emerald-500/15 text-emerald-500",
+              )}
+            >
+              {isLocked ? <Lock className="size-3" /> : <Globe className="size-3" />}
+              {isLocked ? "Locked" : "Unlocked"}
+            </span>
+            <Switch
+              checked={isLocked}
+              onCheckedChange={(locked) => update.mutate({ profileLocked: locked })}
+              aria-label="Lock profile"
+            />
+          </div>
         </SettingRow>
-        <SettingRow title="Allow messages from everyone" description="When off, only people you already have a conversation with can message you.">
+
+        <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium">Quick lock / unlock</p>
+              <p className="text-xs text-muted-foreground">
+                {isLocked
+                  ? "Unlock your profile to become globally accessible to everyone."
+                  : "Lock your profile so that no new user can find you in search."}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant={isLocked ? "default" : "outline"}
+              className="gap-1.5 self-start sm:self-auto"
+              disabled={update.isPending}
+              onClick={() => update.mutate({ profileLocked: !isLocked })}
+            >
+              {update.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : isLocked ? (
+                <>
+                  <LockOpen className="size-3.5" /> Unlock Profile
+                </>
+              ) : (
+                <>
+                  <Lock className="size-3.5" /> Lock Profile
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      </SettingsCard>
+
+      <SettingsCard title="Who can reach you">
+        <SettingRow
+          title="Allow messages from everyone"
+          description={
+            isLocked
+              ? "When your profile is locked, new users are blocked from reaching you regardless of this setting."
+              : "When off, only people you already have a conversation with can message you."
+          }
+        >
           <Switch
             checked={user.privacy.allowMessagesFrom === "everyone"}
+            disabled={isLocked}
             onCheckedChange={(v) => update.mutate({ allowMessagesFrom: v ? "everyone" : "contacts" })}
             aria-label="Allow messages from everyone"
           />

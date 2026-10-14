@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { AtSign, BadgeCheck, CalendarDays, Camera, Loader2, Mail, Trash2 } from "lucide-react";
+import { AtSign, BadgeCheck, CalendarDays, Camera, Globe, Loader2, Lock, LockOpen, Mail, Trash2 } from "lucide-react";
 import { VerifyEmailBanner } from "@/components/feed/VerifyEmailBanner";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/chat/UserAvatar";
@@ -22,6 +22,7 @@ import { api, errorMessage, uploadWithProgress } from "@/lib/client/api";
 import { queryKeys } from "@/lib/client/query-keys";
 import { BIO_MAX_LENGTH } from "@/lib/constants";
 import { formatJoined } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { nameSchema } from "@/lib/validation/auth";
 import type { CurrentUser } from "@/types";
 
@@ -129,6 +130,38 @@ export function ProfileSettings() {
   const queryClient = useQueryClient();
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [status, setStatus] = useState<ButtonStatus>("idle");
+  const isLocked = Boolean(user.privacy.profileLocked ?? !user.privacy.discoverable);
+
+  const toggleLock = useMutation({
+    mutationFn: (locked: boolean) =>
+      api<{ user: CurrentUser }>("/api/users/me/privacy", {
+        method: "PATCH",
+        body: { profileLocked: locked },
+      }),
+    onMutate: (locked) => {
+      const previous = queryClient.getQueryData<CurrentUser>(queryKeys.me);
+      if (previous) {
+        queryClient.setQueryData(queryKeys.me, {
+          ...previous,
+          privacy: { ...previous.privacy, profileLocked: locked, discoverable: !locked },
+        });
+      }
+      return { previous };
+    },
+    onSuccess: ({ user: updated }) => {
+      queryClient.setQueryData(queryKeys.me, updated);
+      toast.success(
+        updated.privacy.profileLocked
+          ? "Profile locked: new users cannot search for or find you"
+          : "Profile unlocked: your profile is now globally accessible",
+      );
+    },
+    onError: (err, _locked, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKeys.me, context.previous);
+      toast.error(errorMessage(err, "Failed to update profile lock"));
+    },
+  });
+
   const { register, handleSubmit, formState, reset, control } = useForm<ProfileForm>({
     resolver: zodResolver(profileFormSchema),
     defaultValues: { name: user.name, bio: user.bio ?? "" },
@@ -175,15 +208,73 @@ export function ProfileSettings() {
                 <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">Not verified</span>
               )}
             </p>
-            <p className="flex items-center justify-center gap-1.5 text-sm text-muted-foreground sm:justify-start">
-              <CalendarDays className="size-4" /> Joined {formatJoined(user.joinedAt)}
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 sm:justify-start">
+              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <CalendarDays className="size-4" /> Joined {formatJoined(user.joinedAt)}
+              </p>
+              {isLocked ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-500">
+                  <Lock className="size-3" /> Profile Locked
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-500">
+                  <Globe className="size-3" /> Globally Accessible
+                </span>
+              )}
+            </div>
           </div>
           <Button variant="outline" onClick={() => setAvatarOpen(true)}>
             <Camera /> Change photo
           </Button>
         </div>
       </CardSpotlight>
+
+      <div className="rounded-2xl border border-border bg-panel p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <div
+                className={cn(
+                  "flex size-9 items-center justify-center rounded-xl",
+                  isLocked ? "bg-amber-500/15 text-amber-500" : "bg-emerald-500/15 text-emerald-500",
+                )}
+              >
+                {isLocked ? <Lock className="size-4" /> : <Globe className="size-4" />}
+              </div>
+              <div>
+                <h3 className="font-semibold">{isLocked ? "Profile is Locked" : "Profile is Unlocked"}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {isLocked ? "Hidden from new user search" : "Globally accessible in search"}
+                </p>
+              </div>
+            </div>
+            <p className="pt-2 text-sm text-muted-foreground">
+              {isLocked
+                ? "Your profile is locked. No new user can search for or find you. Only people you already have an existing conversation with can reach you."
+                : "Your profile is unlocked and globally accessible. Any user can search for your username and start a conversation with you."}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant={isLocked ? "default" : "outline"}
+            className="shrink-0 gap-2"
+            disabled={toggleLock.isPending}
+            onClick={() => toggleLock.mutate(!isLocked)}
+          >
+            {toggleLock.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : isLocked ? (
+              <>
+                <LockOpen className="size-4" /> Unlock Profile
+              </>
+            ) : (
+              <>
+                <Lock className="size-4" /> Lock Profile
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
 
       <VerifyEmailBanner reason="to post on the Feed" />
 

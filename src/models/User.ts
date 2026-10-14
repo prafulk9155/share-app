@@ -13,6 +13,7 @@ export interface UserDoc {
   avatar?: { key: string; version: number } | null;
   bio?: string | null;
   privacy: {
+    profileLocked?: boolean;
     discoverable: boolean;
     allowMessagesFrom: AllowMessagesFrom;
     showOnlineStatus: boolean;
@@ -49,6 +50,7 @@ const UserSchema = new Schema<UserDoc>(
     },
     bio: { type: String, trim: true, maxlength: BIO_MAX_LENGTH, default: null },
     privacy: {
+      profileLocked: { type: Boolean, default: false },
       discoverable: { type: Boolean, default: true },
       allowMessagesFrom: { type: String, enum: ["everyone", "contacts"], default: "everyone" },
       showOnlineStatus: { type: Boolean, default: true },

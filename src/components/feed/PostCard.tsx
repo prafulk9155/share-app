@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { EllipsisVertical, MessageCircle, Trash2 } from "lucide-react";
+import { EllipsisVertical, Lock, MessageCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/chat/Dialogs";
 import { Linkified } from "@/components/chat/MessageBubble";
@@ -61,7 +61,17 @@ export const PostCard = memo(function PostCard({ post, onOpenImage }: { post: Po
       <header className="flex items-center gap-3">
         <UserAvatar user={post.author} size="md" />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{post.author.name}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="truncate font-semibold">{post.author.name}</p>
+            {post.author.profileLocked && (
+              <span
+                className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-500"
+                title="Profile locked: not searchable by new users"
+              >
+                <Lock className="size-2.5" /> Locked
+              </span>
+            )}
+          </div>
           <p className="truncate text-sm text-muted-foreground">
             @{post.author.username} · <time dateTime={post.createdAt}>{formatRelative(post.createdAt)}</time>
           </p>

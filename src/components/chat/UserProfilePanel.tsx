@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Ban, CalendarDays, Download, Flag, ImageIcon, Loader2, MessageCircle, X } from "lucide-react";
+import { Ban, CalendarDays, Download, Flag, ImageIcon, Loader2, Lock, MessageCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatedTabs, TabPanel } from "@/components/ui/tabs";
 import { usePresence } from "@/hooks/usePresence";
@@ -152,7 +152,14 @@ export function UserProfilePanel({
             </div>
           </div>
           <h3 className="mt-4 text-lg font-semibold">{participant.name}</h3>
-          <p className="text-sm text-muted-foreground">@{participant.username}</p>
+          <div className="flex items-center justify-center gap-1.5">
+            <p className="text-sm text-muted-foreground">@{participant.username}</p>
+            {participant.profileLocked && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-500" title="Profile locked to new users">
+                <Lock className="size-3" /> Locked
+              </span>
+            )}
+          </div>
           {!hidden && <PresenceText presence={presence} className="mt-2 text-sm text-muted-foreground" />}
           {participant.restricted ? (
             <p className="mt-4 text-sm text-muted-foreground">This profile isn&apos;t available.</p>

@@ -12,6 +12,7 @@ export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
 export const privacySettingsSchema = z
   .object({
+    profileLocked: z.boolean().optional(),
     discoverable: z.boolean().optional(),
     allowMessagesFrom: z.enum(["everyone", "contacts"]).optional(),
     showOnlineStatus: z.boolean().optional(),

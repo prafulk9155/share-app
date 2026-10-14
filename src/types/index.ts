@@ -22,11 +22,14 @@ export interface PublicUser {
   presence: PresenceInfo | null;
   /** True when profile details are hidden because of a block. */
   restricted: boolean;
+  /** True when the user has locked their profile. */
+  profileLocked?: boolean;
 }
 
 export type AllowMessagesFrom = "everyone" | "contacts";
 
 export interface PrivacySettings {
+  profileLocked: boolean;
   discoverable: boolean;
   allowMessagesFrom: AllowMessagesFrom;
   showOnlineStatus: boolean;

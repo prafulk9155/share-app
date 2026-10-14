@@ -68,7 +68,8 @@ export const userService = {
 
     const results: UserRecord[] = [];
     if (exact && !excluded.has(exact._id.toString())) {
-      const visible = exact.privacy?.discoverable !== false || (await this.haveConversation(viewerId, exact._id.toString()));
+      const isLocked = exact.privacy?.profileLocked === true || exact.privacy?.discoverable === false;
+      const visible = !isLocked || (await this.haveConversation(viewerId, exact._id.toString()));
       if (visible) results.push(exact);
     }
     for (const user of prefixMatches) {
@@ -88,7 +89,8 @@ export const userService = {
     const user = USERNAME_PATTERN.test(username) ? await userRepository.findByUsername(username) : null;
     if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
     const isSelf = user._id.toString() === viewerId;
-    if (!isSelf && user.privacy?.discoverable === false && !(await this.haveConversation(viewerId, user._id.toString()))) {
+    const isLocked = user.privacy?.profileLocked === true || user.privacy?.discoverable === false;
+    if (!isSelf && isLocked && !(await this.haveConversation(viewerId, user._id.toString()))) {
       throw new NotFoundError("User not found", "USER_NOT_FOUND");
     }
     const [profile] = await this.toPublicUsers(viewerId, [user]);
@@ -115,7 +117,15 @@ export const userService = {
   async updatePrivacy(userId: string, input: PrivacySettingsInput): Promise<CurrentUser> {
     const before = await userRepository.findById(userId);
     if (!before) throw new NotFoundError("User not found", "USER_NOT_FOUND");
-    const user = await userRepository.updatePrivacy(userId, input);
+
+    const patch: PrivacySettingsInput = { ...input };
+    if (patch.profileLocked !== undefined && patch.discoverable === undefined) {
+      patch.discoverable = !patch.profileLocked;
+    } else if (patch.discoverable !== undefined && patch.profileLocked === undefined) {
+      patch.profileLocked = !patch.discoverable;
+    }
+
+    const user = await userRepository.updatePrivacy(userId, patch);
     if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
 
     const wasVisible = before.privacy?.showOnlineStatus !== false;

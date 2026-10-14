@@ -62,7 +62,8 @@ export const userRepository = {
   searchByUsernamePrefix(prefix: string, options: { excludeIds: Types.ObjectId[]; limit: number }): Promise<UserRecord[]> {
     return UserModel.find({
       username: { $regex: `^${escapeRegex(prefix)}` },
-      "privacy.discoverable": true,
+      "privacy.discoverable": { $ne: false },
+      "privacy.profileLocked": { $ne: true },
       _id: { $nin: options.excludeIds },
     })
       .sort({ username: 1 })

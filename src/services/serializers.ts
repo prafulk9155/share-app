@@ -28,6 +28,7 @@ export function avatarUrl(user: Pick<UserRecord, "_id" | "avatar">): string | nu
 }
 
 export function toPublicUser(user: UserRecord, options: { presence?: PresenceInfo | null; restricted?: boolean } = {}): PublicUser {
+  const profileLocked = Boolean(user.privacy?.profileLocked ?? (user.privacy?.discoverable === false));
   if (options.restricted) {
     return {
       id: user._id.toString(),
@@ -38,6 +39,7 @@ export function toPublicUser(user: UserRecord, options: { presence?: PresenceInf
       joinedAt: null,
       presence: null,
       restricted: true,
+      profileLocked,
     };
   }
   return {
@@ -49,10 +51,12 @@ export function toPublicUser(user: UserRecord, options: { presence?: PresenceInf
     joinedAt: iso(user.createdAt),
     presence: options.presence ?? null,
     restricted: false,
+    profileLocked,
   };
 }
 
 export function toCurrentUser(user: UserRecord): CurrentUser {
+  const profileLocked = Boolean(user.privacy?.profileLocked ?? (user.privacy?.discoverable === false));
   return {
     id: user._id.toString(),
     name: user.name,
@@ -63,7 +67,8 @@ export function toCurrentUser(user: UserRecord): CurrentUser {
     bio: user.bio ?? null,
     joinedAt: new Date(user.createdAt).toISOString(),
     privacy: {
-      discoverable: user.privacy?.discoverable ?? true,
+      profileLocked,
+      discoverable: user.privacy?.discoverable ?? !profileLocked,
       allowMessagesFrom: user.privacy?.allowMessagesFrom ?? "everyone",
       showOnlineStatus: user.privacy?.showOnlineStatus ?? true,
     },

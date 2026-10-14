@@ -49,8 +49,9 @@ export const conversationService = {
     if (existing) return this.toDTO(existing, viewerId);
 
     const relation = await blockRepository.relation(viewerId, otherId);
-    // Someone who blocked you, or who isn't discoverable, is indistinguishable from a missing user.
-    if (relation.blockedMe || other.privacy?.discoverable === false) {
+    // Someone who blocked you, or who locked their profile (not discoverable), is indistinguishable from a missing user to new callers.
+    const isLocked = other.privacy?.profileLocked === true || other.privacy?.discoverable === false;
+    if (relation.blockedMe || isLocked) {
       throw new NotFoundError("User not found", "USER_NOT_FOUND");
     }
     if (other.privacy?.allowMessagesFrom === "contacts") {
