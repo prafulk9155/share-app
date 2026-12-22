@@ -14,6 +14,16 @@ Real-time 1-to-1 messaging with a posts feed, built with Next.js 16 (App Router)
 - **Files:** stored in Cloudflare R2 (or any S3-compatible store, or local disk in development) and served only through short-lived signed URLs after an access check.
 - **Live updates:** messages, unread counts, receipts, presence, typing, requests, notifications and posts all update over WebSockets. Nothing polls.
 
+## Preview
+
+![A chat with read receipts, a typing indicator and online status](docs/images/chat.png)
+
+| Posts feed | Phone, dark theme |
+| --- | --- |
+| <img src="docs/images/feed.png" width="560" alt="Feed with a text post and a photo post"> | <img src="docs/images/mobile-dark.png" width="230" alt="The same chat on a phone in dark theme"> |
+
+Demo accounts from `npm run db:seed`.
+
 ## Architecture
 
 ```
