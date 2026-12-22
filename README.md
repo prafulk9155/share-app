@@ -1,5 +1,7 @@
 # Pulse
 
+[![CI](https://github.com/prafulk9155/share-app/actions/workflows/ci.yml/badge.svg)](https://github.com/prafulk9155/share-app/actions/workflows/ci.yml)
+
 Real-time 1-to-1 messaging with a posts feed, built with Next.js 16 (App Router), TypeScript, MongoDB, Socket.IO and Aceternity UI.
 
 - **Chat:** text, emoji, images and documents. Reply, edit, delete and copy messages. Sent ✓, delivered ✓✓ and read ✓✓ receipts, typing indicators, online/away/offline presence.
